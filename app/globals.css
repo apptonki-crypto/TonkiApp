@@ -1,0 +1,165 @@
+@import url("https://fonts.cdnfonts.com/css/neo-sans-pro");
+@import "tailwindcss";
+
+/* Tonki — paleta abeja (rebrand 2026) */
+:root {
+  --font-neo-sans: "Neo Sans Pro", "Neo Sans", sans-serif;
+
+  /* Fondo general */
+  --tonki-canvas: #fefdf5;
+
+  /* Cards, paneles y contenedores flotantes */
+  --tonki-surface: #fefdf5;
+  --tonki-elevated: #fefdf5;
+  --tonki-surface-hover: #f3e6bc;
+  --tonki-border: #e8dcb8;
+  --tonki-border-strong: #d9c896;
+
+  /* Texto — reemplaza negro */
+  --tonki-text: #2d210d;
+  --tonki-text-secondary: #4a3818;
+  --tonki-text-muted: #6b5530;
+  --tonki-text-faint: #7c7c7c;
+
+  /* Resaltado amarillo (tórax) */
+  --tonki-accent: #f4c542;
+  --tonki-accent-hover: #e3b535;
+  --tonki-accent-fg: #2d210d;
+
+  /* CTA — lengua de abeja */
+  --tonki-cta: #9d4d03;
+  --tonki-cta-hover: #873f02;
+  --tonki-cta-fg: #fefdf5;
+
+  /* Chrome: barras superior e inferior (abdomen) */
+  --tonki-chrome: #202020;
+  --tonki-chrome-elevated: #3a2b12;
+  --tonki-chrome-hover: #453318;
+  --tonki-chrome-border: #52401c;
+  --tonki-chrome-text: #fefdf5;
+  --tonki-chrome-text-secondary: #fcf1c8;
+  --tonki-chrome-text-muted: #c9b88a;
+
+  /* Overlays y contenedores de media */
+  --tonki-overlay: rgba(45, 33, 13, 0.55);
+  --tonki-media-bg: #2d210d;
+
+  --tonki-danger: #dc2626;
+  --tonki-danger-muted: #fecaca;
+
+  --background: var(--tonki-canvas);
+  --foreground: var(--tonki-text);
+}
+
+/* Pollar fija el z-index (50) con estilo inline; hay que ganarle para que el modal de
+   firmar pago quede sobre los modales de Tonki (z-80), p. ej. el de membresía. */
+.pollar-overlay {
+  z-index: 100 !important;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-neo-sans);
+  --font-mono: var(--font-neo-sans);
+
+  --color-tonki-canvas: var(--tonki-canvas);
+  --color-tonki-surface: var(--tonki-surface);
+  --color-tonki-elevated: var(--tonki-elevated);
+  --color-tonki-surface-hover: var(--tonki-surface-hover);
+  --color-tonki-border: var(--tonki-border);
+  --color-tonki-border-strong: var(--tonki-border-strong);
+  --color-tonki-text: var(--tonki-text);
+  --color-tonki-text-secondary: var(--tonki-text-secondary);
+  --color-tonki-text-muted: var(--tonki-text-muted);
+  --color-tonki-text-faint: var(--tonki-text-faint);
+  --color-tonki-accent: var(--tonki-accent);
+  --color-tonki-accent-hover: var(--tonki-accent-hover);
+  --color-tonki-accent-fg: var(--tonki-accent-fg);
+  --color-tonki-cta: var(--tonki-cta);
+  --color-tonki-cta-hover: var(--tonki-cta-hover);
+  --color-tonki-cta-fg: var(--tonki-cta-fg);
+  --color-tonki-chrome: var(--tonki-chrome);
+  --color-tonki-chrome-elevated: var(--tonki-chrome-elevated);
+  --color-tonki-chrome-hover: var(--tonki-chrome-hover);
+  --color-tonki-chrome-border: var(--tonki-chrome-border);
+  --color-tonki-chrome-text: var(--tonki-chrome-text);
+  --color-tonki-chrome-text-secondary: var(--tonki-chrome-text-secondary);
+  --color-tonki-chrome-text-muted: var(--tonki-chrome-text-muted);
+  --color-tonki-media-bg: var(--tonki-media-bg);
+  --color-tonki-danger: var(--tonki-danger);
+}
+
+body {
+  background: var(--tonki-canvas);
+  color: var(--tonki-text);
+  font-family: var(--font-neo-sans);
+}
+
+input,
+textarea,
+button,
+select {
+  font-family: inherit;
+}
+
+/* Panal de marca: patrón ligero para cabeceras y portadas */
+.tonki-hex-dark {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cpath fill='%23f4c542' fill-opacity='0.14' fill-rule='evenodd' d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/svg%3E");
+  background-size: 28px 49px;
+}
+
+.tonki-hex-light {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cpath fill='%232d210d' fill-opacity='0.09' fill-rule='evenodd' d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/svg%3E");
+  background-size: 28px 49px;
+}
+
+.tonki-hex-cell {
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+.tonki-hive-fade {
+  mask-image: radial-gradient(ellipse at center, black 55%, transparent 100%);
+}
+
+@keyframes tonki-pulse-ring {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.8;
+    transform: scale(1.06);
+  }
+}
+
+.tonki-pulse-ring {
+  animation: tonki-pulse-ring 2.8s ease-in-out infinite;
+}
+
+@keyframes tonki-feed-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tonki-feed-in {
+  animation: tonki-feed-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tonki-pulse-ring,
+  .tonki-feed-in {
+    animation: none;
+  }
+}
+
+.tonki-mask-fade {
+  mask-image: linear-gradient(to bottom left, black 10%, transparent 75%);
+}

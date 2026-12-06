@@ -1,0 +1,535 @@
+enum UserStatus {
+  active
+  suspended
+}
+
+enum RewardStatus {
+  active
+  redeemed
+  expired
+}
+
+datasource db {
+  //fk it me rendi, no se podia realizar la coneccion con hostinger incluso cambiando los caracteres a Ascii y todo
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+model User {
+  // Cambie user-id a 36 char por los -
+  user_id           String    @id @default(uuid()) @db.Char(36)
+  // Un correo = una cuenta (el login une por correo; duplicados bloquean el acceso).
+  email             String?   @unique @db.VarChar(100)
+  name              String    @db.VarChar(100)
+  first_name        String?   @db.VarChar(50)
+  paternal_surname  String?   @db.VarChar(50)
+  maternal_surname  String?   @db.VarChar(50)
+  avatar_url        String?   @db.VarChar(2048)
+  wallet_address    String?
+  age               Int?
+  birth_date        DateTime?
+  type              String    @db.VarChar(100)
+  status            String    @default("active")
+  // Se escribe una sola vez cuando la empresa completa su perfil público obligatorio.
+  business_profile_completed_at DateTime?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  auth_identities     AuthIdentity[]
+  establishments      Establishment[]
+  establishment_rewards EstablishmentReward[]
+  rewards             Reward[]
+  airdrop_configs     AirdropConfig[]
+  posts               Post[]
+  charges_created     Charge[] @relation("ChargeAdmin")
+  charges_claimed     Charge[] @relation("ChargeClaimant")
+  charges_by_staff    Charge[] @relation("ChargeStaff")
+  staff_membership    StaffMember? @relation("StaffUser")
+  staff_members       StaffMember[] @relation("StaffAdmin")
+  staff_invites       StaffInvite[] @relation("StaffInviteAdmin")
+  products                 Product[]
+  dynamic_participations   PostDynamicParticipation[]
+  check_ins                EstablishmentCheckIn[]
+  prize_redemptions        PrizeRedemption[]
+  memberships              Membership[]
+}
+
+model AuthIdentity {
+  identity_id      String   @id @default(uuid()) @db.Char(36)
+  user_id          String   @db.Char(36)
+  provider         String   @db.VarChar(50)
+  provider_subject String   @db.VarChar(255)
+  email            String?  @db.VarChar(255)
+  email_verified   Boolean  @default(false)
+  display_name     String?  @db.VarChar(255)
+  avatar_url       String?  @db.VarChar(2048)
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [user_id])
+
+  @@unique([provider, provider_subject])
+  @@index([user_id])
+  @@index([email])
+}
+
+model Post {
+  post_id            String    @id @default(uuid()) @db.Char(36)
+  author_id          String    @db.Char(36)
+  title              String    @db.VarChar(500)
+  body               String?   @db.Text
+  view_count         Int       @default(0)
+  share_count        Int       @default(0)
+  content_edited_at  DateTime?
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  author      User             @relation(fields: [author_id], references: [user_id])
+  attachments PostAttachment[]
+  dynamics    PostDynamic[]
+  views       PostView[]
+
+  @@index([created_at(sort: Desc), post_id(sort: Asc)])
+  @@index([author_id, created_at(sort: Desc), post_id(sort: Asc)])
+}
+
+/// Una vista por cuenta y publicación (evita recontar al recargar).
+model PostView {
+  post_id    String   @db.Char(36)
+  user_id    String   @db.Char(36)
+  created_at DateTime @default(now())
+
+  post Post @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+
+  @@id([post_id, user_id])
+  @@index([user_id])
+}
+
+model PostAttachment {
+  attachment_id String  @id @default(uuid()) @db.Char(36)
+  post_id       String  @db.Char(36)
+  url           String  @db.VarChar(2048)
+  mime_type     String  @db.VarChar(255)
+  original_name String? @db.VarChar(255)
+
+  post Post @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+
+  @@index([post_id])
+}
+
+model Establishment {
+  establishment_id String   @id @default(uuid()) @db.Char(36)
+  admin_id         String   @db.Char(36)
+  name             String   @db.VarChar(150)
+  address          String?  @db.VarChar(255)
+  category         String?  @db.VarChar(100)
+  avatar_url       String?  @db.VarChar(2048)
+  description      String?  @db.Text
+  phone            String?  @db.VarChar(30)
+  website          String?  @db.VarChar(255)
+  hours            String?  @db.Text
+  location_x       Decimal? @db.Decimal(11, 7)
+  location_y       Decimal? @db.Decimal(10, 7)
+  location_z       Decimal? @db.Decimal(8, 2)
+  cashback_percent Int      @default(5)
+  /// Token del QR de presentación (mostrador). Se crea al pedirlo; rotarlo invalida los QR impresos.
+  presentation_token String? @unique @db.VarChar(64)
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  admin   User     @relation(fields: [admin_id], references: [user_id])
+  rewards Reward[]
+  establishment_rewards EstablishmentReward[]
+  charges       Charge[]
+  products      Product[]
+  images        EstablishmentImage[]
+  post_dynamics PostDynamic[]
+  staff_members StaffMember[]
+  staff_invites StaffInvite[]
+  check_ins     EstablishmentCheckIn[]
+  prize_redemptions PrizeRedemption[]
+}
+
+/// Visita registrada al escanear el QR de presentación. Una por cliente, negocio y día (hora de CDMX).
+model EstablishmentCheckIn {
+  checkin_id       String   @id @default(uuid()) @db.Char(36)
+  user_id          String   @db.Char(36)
+  establishment_id String   @db.Char(36)
+  /// YYYY-MM-DD en America/Mexico_City.
+  day              String   @db.Char(10)
+  created_at       DateTime @default(now())
+
+  user          User          @relation(fields: [user_id], references: [user_id])
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id], onDelete: Cascade)
+
+  @@unique([user_id, establishment_id, day])
+  @@index([user_id, created_at(sort: Desc)])
+  @@index([establishment_id, created_at(sort: Desc)])
+}
+
+model EstablishmentImage {
+  image_id         String   @id @default(uuid()) @db.Char(36)
+  establishment_id String   @db.Char(36)
+  url              String   @db.VarChar(2048)
+  sort_order       Int      @default(0)
+  created_at       DateTime @default(now())
+
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id], onDelete: Cascade)
+
+  @@index([establishment_id, sort_order])
+}
+
+model EstablishmentReward {
+  establishment_reward_id String   @id @default(uuid()) @db.Char(36)
+  establishment_id        String   @db.Char(36)
+  admin_id                String   @db.Char(36)
+  title                   String   @db.VarChar(150)
+  short_description       String   @db.VarChar(255)
+  long_description        String?  @db.Text
+  image_url               String?  @db.VarChar(2048)
+  value_tonkis            Int      @default(0)
+  value_usd               Float    @default(0)
+  created_at              DateTime @default(now())
+  updated_at              DateTime @updatedAt
+
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+  admin         User          @relation(fields: [admin_id], references: [user_id])
+  prize_redemptions PrizeRedemption[]
+
+  @@index([establishment_id])
+  @@index([admin_id])
+  @@map("Establishment_Reward")
+}
+
+/// Canje de un premio del catálogo. `pending` aparta Tonkis; `delivered` ya se entregó; `cancelled` los devuelve.
+model PrizeRedemption {
+  redemption_id           String    @id @default(uuid()) @db.Char(36)
+  user_id                 String    @db.Char(36)
+  establishment_id        String    @db.Char(36)
+  /// Se conserva el título aunque el premio se borre del catálogo.
+  establishment_reward_id String?   @db.Char(36)
+  title                   String    @db.VarChar(150)
+  points                  Int
+  code                    String    @unique @db.VarChar(8)
+  /// pending | delivered | cancelled
+  status                  String    @default("pending") @db.VarChar(20)
+  created_at              DateTime  @default(now())
+  updated_at              DateTime  @updatedAt
+  delivered_at            DateTime?
+  cancelled_at            DateTime?
+
+  user          User                 @relation(fields: [user_id], references: [user_id])
+  establishment Establishment        @relation(fields: [establishment_id], references: [establishment_id])
+  catalog_item  EstablishmentReward? @relation(fields: [establishment_reward_id], references: [establishment_reward_id], onDelete: SetNull)
+
+  @@index([user_id, status])
+  @@index([establishment_id, status, created_at(sort: Desc)])
+}
+
+model Reward {
+  reward_id        String   @id @default(uuid()) @db.Char(36)
+  user_id          String   @db.Char(36)
+  establishment_id String   @db.Char(36)
+  title            String   @db.VarChar(150)
+  description      String?
+  points           Int      @default(0)
+  status           String   @default("active")
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  user          User          @relation(fields: [user_id], references: [user_id])
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+  charge        Charge?
+}
+
+model Charge {
+  charge_id          String    @id @default(uuid()) @db.Char(36)
+  establishment_id   String    @db.Char(36)
+  admin_id           String    @db.Char(36)
+  amount             Decimal   @db.Decimal(12, 2)
+  cashback_percent   Int
+  token              String    @unique @db.VarChar(64)
+  expires_at         DateTime
+  status             String    @default("pending") @db.VarChar(20)
+  claimed_by_user_id String?   @db.Char(36)
+  reward_id          String?   @unique @db.Char(36)
+  /// Liquidación on-chain. Se fija cuando el cliente inicia el pago (cotización bloqueada).
+  pay_asset_code      String?   @db.VarChar(12)
+  pay_asset_issuer    String?   @db.VarChar(56)
+  pay_amount          Decimal?  @db.Decimal(20, 7)
+  /// Pesos por 1 unidad del activo al bloquear la cotización.
+  pay_rate_mxn        Decimal?  @db.Decimal(20, 8)
+  pay_destination     String?   @db.VarChar(56)
+  /// Memo de texto de la transferencia; liga la tx con este cobro.
+  pay_memo            String?   @unique @db.VarChar(28)
+  pay_network         String?   @db.VarChar(10)
+  pay_payer_user_id   String?   @db.Char(36)
+  /// awaiting | confirmed. Solo confirmed permite acreditar Tonkis.
+  pay_status          String?   @db.VarChar(20)
+  pay_tx_hash         String?   @unique @db.VarChar(64)
+  pay_confirmed_at    DateTime?
+  /// Orden de ramp de Pollar que fondea la wallet del pagador. Solo el id y el estado; nunca instrucciones bancarias.
+  ramp_order_id       String?   @unique @db.VarChar(64)
+  ramp_order_state    String?   @db.VarChar(20)
+  /// Mesero (User.type = "staff") que generó el QR. Null = lo generó el negocio.
+  created_by_staff_id String?   @db.Char(36)
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+  admin         User          @relation("ChargeAdmin", fields: [admin_id], references: [user_id])
+  claimed_by    User?         @relation("ChargeClaimant", fields: [claimed_by_user_id], references: [user_id])
+  created_by_staff User?      @relation("ChargeStaff", fields: [created_by_staff_id], references: [user_id])
+  reward                 Reward?                    @relation(fields: [reward_id], references: [reward_id])
+  line_items             ChargeLineItem[]
+  dynamic_participations PostDynamicParticipation[]
+
+  @@index([admin_id, created_at(sort: Desc)])
+  @@index([establishment_id])
+  @@index([created_by_staff_id, created_at(sort: Desc)])
+  @@index([claimed_by_user_id, updated_at(sort: Desc)])
+  @@index([establishment_id, status, updated_at(sort: Desc)])
+}
+
+model Product {
+  product_id       String   @id @default(uuid()) @db.Char(36)
+  establishment_id String   @db.Char(36)
+  admin_id         String   @db.Char(36)
+  name             String   @db.VarChar(150)
+  sku              String?  @db.VarChar(64)
+  description      String?  @db.VarChar(500)
+  unit_price       Decimal  @db.Decimal(12, 2)
+  is_active        Boolean  @default(true)
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+  admin         User          @relation(fields: [admin_id], references: [user_id])
+  line_items    ChargeLineItem[]
+
+  @@index([establishment_id, is_active, created_at(sort: Desc)])
+  @@index([admin_id])
+}
+
+model ChargeLineItem {
+  line_item_id String   @id @default(uuid()) @db.Char(36)
+  charge_id    String   @db.Char(36)
+  product_id   String?  @db.Char(36)
+  product_name String   @db.VarChar(150)
+  quantity     Int      @default(1)
+  unit_price   Decimal  @db.Decimal(12, 2)
+  created_at   DateTime @default(now())
+
+  charge  Charge   @relation(fields: [charge_id], references: [charge_id], onDelete: Cascade)
+  product Product? @relation(fields: [product_id], references: [product_id], onDelete: SetNull)
+
+  @@index([charge_id])
+  @@index([product_id])
+}
+
+model PostDynamic {
+  dynamic_id       String    @id @default(uuid()) @db.Char(36)
+  post_id          String    @db.Char(36)
+  /// Obligatorio solo en consumo. Tiempo, Voy, código y QR pueden existir sin perfil.
+  establishment_id String?   @db.Char(36)
+  kind             String    @db.VarChar(20)
+  status           String    @default("active") @db.VarChar(20)
+  config           Json
+  progress_count   Int       @default(0)
+  progress_amount  Decimal   @default(0) @db.Decimal(12, 2)
+  goal_count       Int?
+  starts_at        DateTime?
+  ends_at          DateTime?
+  closed_at        DateTime?
+  /// Token del enlace QR. Único; nulo en los tipos que no son qr.
+  token            String?   @unique @db.VarChar(64)
+  /// Contrato Soroban de esta dinámica (C...). Nulo mientras es legacy o está pendiente de despliegue.
+  contract_id        String?   @unique @db.VarChar(56)
+  deploy_tx_hash     String?   @db.VarChar(64)
+  /// legacy | pending | active | failed. Solo active permite que el contrato mande.
+  chain_status       String    @default("legacy") @db.VarChar(12)
+  /// Último ledger en el que el reconciliador leyó el contrato.
+  last_synced_ledger Int?
+  /// HMAC-SHA256 hex de la config; es el mismo valor que guarda el contrato.
+  config_hash        String?   @db.Char(64)
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+
+  post           Post                       @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+  establishment  Establishment?             @relation(fields: [establishment_id], references: [establishment_id], onDelete: Restrict)
+  participations PostDynamicParticipation[]
+
+  @@index([post_id])
+  @@index([establishment_id, kind, status])
+  @@index([chain_status, status])
+}
+
+model PostDynamicParticipation {
+  participation_id String   @id @default(uuid()) @db.Char(36)
+  dynamic_id       String   @db.Char(36)
+  user_id          String   @db.Char(36)
+  source           String   @db.VarChar(20)
+  charge_id        String?  @db.Char(36)
+  /// user_id en going, promo_code y qr. Nulo en charge: MySQL admite varios NULL y el mismo cliente puede sumar compras. El cupo de consumo lo cierra (dynamic_id, charge_id).
+  person_key       String?  @db.Char(36)
+  /// Transacción Soroban que registró esta participación. Nulo en legacy.
+  tx_hash          String?  @db.VarChar(64)
+  created_at       DateTime @default(now())
+
+  dynamic PostDynamic @relation(fields: [dynamic_id], references: [dynamic_id], onDelete: Cascade)
+  user    User        @relation(fields: [user_id], references: [user_id], onDelete: Restrict)
+  charge  Charge?     @relation(fields: [charge_id], references: [charge_id], onDelete: Restrict)
+
+  @@unique([dynamic_id, person_key])
+  @@unique([dynamic_id, charge_id])
+  @@index([dynamic_id])
+  @@index([user_id])
+  @@index([charge_id])
+}
+
+/// Cola de trabajo hacia Soroban. Sin FK a PostDynamic: los trabajos de cierre deben sobrevivir a la fila borrada.
+model DynamicChainJob {
+  job_id          String    @id @default(uuid()) @db.Char(36)
+  dynamic_id      String    @db.Char(36)
+  contract_id     String?   @db.VarChar(56)
+  /// deploy | participation | consume | close
+  type            String    @db.VarChar(20)
+  /// Hace idempotente el encolado: hash de config, charge_id, user_id o contract_id.
+  dedupe_key      String    @db.VarChar(80)
+  payload         Json?
+  /// pending | processing | done | failed
+  status          String    @default("pending") @db.VarChar(12)
+  attempts        Int       @default(0)
+  next_attempt_at DateTime  @default(now())
+  locked_at       DateTime?
+  last_error      String?   @db.VarChar(500)
+  tx_hash         String?   @db.VarChar(64)
+  /// Comisión de red pagada, en stroops (1 XLM = 10,000,000).
+  fee_stroops     BigInt?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@unique([dynamic_id, type, dedupe_key])
+  @@index([status, next_attempt_at])
+  @@index([dynamic_id])
+}
+
+model AirdropConfig {
+  config_id           String    @id @default(uuid()) @db.Char(36)
+  user_id             String    @db.Char(36)
+  amount              Float
+  asset               String    @default("TONKI") @db.VarChar(10)
+  scheduled_date      DateTime
+  scheduled_end_date  DateTime?
+  periodicity_months  Int
+  max_users           Int
+  /// tonkis | visits | spent: con qué se reparte el fondo entre los elegibles.
+  criteria            String    @default("tonkis") @db.VarChar(10)
+  /// all | hive: hive = solo clientes que ya tienen este negocio en su colmena.
+  audience            String    @default("all") @db.VarChar(10)
+  created_at          DateTime  @default(now())
+  updated_at          DateTime  @updatedAt
+
+  user     User                    @relation(fields: [user_id], references: [user_id])
+  logs     AirdropLog[]
+  archives AirdropCampaignArchive[]
+}
+
+model AirdropCampaignArchive {
+  archive_id       String   @id @default(uuid()) @db.Char(36)
+  config_id        String   @db.Char(36)
+  admin_id         String   @db.Char(36)
+  establishment_id String?  @db.Char(36)
+  campaign_start   DateTime
+  campaign_end     DateTime
+  balance_sent     Float    @default(0)
+  users_sent       Int      @default(0)
+  visitors_count   Int      @default(0)
+  purchase_count   Int      @default(0)
+  total_spent      Float    @default(0)
+  archived_at      DateTime @default(now())
+
+  config AirdropConfig @relation(fields: [config_id], references: [config_id], onDelete: Cascade)
+
+  @@unique([config_id])
+  @@index([admin_id, campaign_end(sort: Desc)])
+}
+
+model AirdropLog {
+  log_id           String   @id @default(uuid()) @db.Char(36)
+  config_id        String   @db.Char(36)
+  transaction_hash String?  @db.VarChar(100)
+  total_amount     Float
+  users_involved   Int
+  executed_at      DateTime @default(now())
+  success          Boolean  @default(true)
+  error_message    String?  @db.VarChar(255)
+  response_json    String?  @db.Text
+
+  config AirdropConfig @relation(fields: [config_id], references: [config_id])
+}
+
+/// Mesero vinculado a un negocio. Un usuario solo puede ser mesero de un negocio.
+model StaffMember {
+  staff_id         String    @id @default(uuid()) @db.Char(36)
+  user_id          String    @unique @db.Char(36)
+  establishment_id String    @db.Char(36)
+  admin_id         String    @db.Char(36)
+  /// active | revoked
+  status           String    @default("active") @db.VarChar(20)
+  created_at       DateTime  @default(now())
+  revoked_at       DateTime?
+
+  user          User          @relation("StaffUser", fields: [user_id], references: [user_id])
+  admin         User          @relation("StaffAdmin", fields: [admin_id], references: [user_id])
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+
+  @@index([admin_id, status])
+}
+
+/// Invitación de un solo uso para vincular a un mesero. Solo se guarda el hash del token.
+model StaffInvite {
+  invite_id        String    @id @default(uuid()) @db.Char(36)
+  admin_id         String    @db.Char(36)
+  establishment_id String    @db.Char(36)
+  token_hash       String    @unique @db.Char(64)
+  expires_at       DateTime
+  used_at          DateTime?
+  used_by_user_id  String?   @db.Char(36)
+  revoked_at       DateTime?
+  created_at       DateTime  @default(now())
+
+  admin         User          @relation("StaffInviteAdmin", fields: [admin_id], references: [user_id])
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+
+  @@index([admin_id, created_at(sort: Desc)])
+}
+
+// Membresía de negocio: se paga en la moneda de liquidación y desbloquea las funciones avanzadas.
+model Membership {
+  membership_id    String    @id @default(uuid()) @db.Char(36)
+  admin_id         String    @db.Char(36)
+  amount_mxn       Decimal   @db.Decimal(12, 2)
+  pay_asset_code   String?   @db.VarChar(12)
+  pay_asset_issuer String?   @db.VarChar(56)
+  pay_amount       Decimal?  @db.Decimal(20, 7)
+  pay_rate_mxn     Decimal?  @db.Decimal(20, 8)
+  pay_destination  String?   @db.VarChar(56)
+  pay_memo         String?   @unique @db.VarChar(28)
+  pay_network      String?   @db.VarChar(10)
+  pay_status       String    @default("awaiting") @db.VarChar(20)
+  pay_tx_hash      String?   @unique @db.VarChar(64)
+  pay_confirmed_at DateTime?
+  starts_at        DateTime?
+  expires_at       DateTime?
+  created_at       DateTime  @default(now())
+
+  admin User @relation(fields: [admin_id], references: [user_id])
+
+  @@index([admin_id, pay_status])
+}

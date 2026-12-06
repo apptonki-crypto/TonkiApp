@@ -1,0 +1,50 @@
+{
+  "name": "tonki-app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "prisma generate",
+    "dev": "next dev -H 0.0.0.0",
+    "build": "next build --webpack",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:seed": "prisma db seed",
+    "db:reset": "prisma migrate reset",
+    "chain:migrate": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/migrate-dynamics-to-chain.ts --",
+    "chain:smoke": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/chain-smoke.ts"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.mjs"
+  },
+  "dependencies": {
+    "@pollar/core": "^0.12.0",
+    "@pollar/react": "^0.12.0",
+    "@prisma/client": "^6.19.2",
+    "@stellar/freighter-api": "^6.0.1",
+    "@stellar/stellar-sdk": "^14.6.1",
+    "framer-motion": "^12.38.0",
+    "jose": "^6.2.3",
+    "next": "^16.2.10",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "recharts": "^3.10.1",
+    "zod": "^4.4.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.1.6",
+    "prisma": "^6.19.2",
+    "tailwindcss": "^4",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.3",
+    "vite-node": "^3.2.4",
+    "vitest": "^3.2.6"
+  }
+}
