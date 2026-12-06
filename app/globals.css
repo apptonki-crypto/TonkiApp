@@ -51,6 +51,12 @@
   --foreground: var(--tonki-text);
 }
 
+/* Pollar fija el z-index (50) con estilo inline; hay que ganarle para que el modal de
+   firmar pago quede sobre los modales de Tonki (z-80), p. ej. el de membresía. */
+.pollar-overlay {
+  z-index: 100 !important;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { AccountSlideOverTrigger } from "src/components/AccountSlideOver";
+import { MembershipHud } from "src/components/membership/MembershipHud";
 import { WalletHud } from "src/components/wallet/WalletHud";
 
 const ADMIN_LOGO = "/Logos-Tonki-SVG/Isotipo amarillo-crema.svg";
@@ -41,6 +42,7 @@ export function AdminHeader() {
           </Link>
 
           <div className="flex min-w-0 items-center gap-3">
+            <MembershipHud />
             <WalletHud />
             <AccountSlideOverTrigger className="min-w-0 max-w-[min(160px,32vw)] shrink truncate text-right text-sm font-medium text-tonki-chrome-text-muted transition-colors hover:text-tonki-chrome-text-secondary sm:max-w-[200px] sm:text-base" />
           </div>

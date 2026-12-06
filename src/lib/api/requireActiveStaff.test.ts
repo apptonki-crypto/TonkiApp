@@ -5,6 +5,8 @@ const sessionMock = vi.hoisted(() => ({ getSessionUserId: vi.fn() }));
 
 vi.mock("src/lib/db", () => ({ default: prismaMock }));
 vi.mock("src/lib/auth/session", () => sessionMock);
+const membershipMock = vi.hoisted(() => ({ hasActiveMembership: vi.fn() }));
+vi.mock("src/lib/membership/status", () => membershipMock);
 
 import { requireActiveStaffSession } from "./requireActiveStaff";
 
@@ -27,6 +29,15 @@ describe("requireActiveStaffSession", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionMock.getSessionUserId.mockResolvedValue("u-1");
+    membershipMock.hasActiveMembership.mockResolvedValue(true);
+  });
+
+  it("rejects when the business has no active membership", async () => {
+    prismaMock.user.findUnique.mockResolvedValue(staffUser());
+    membershipMock.hasActiveMembership.mockResolvedValue(false);
+    const gate = await requireActiveStaffSession();
+    expect(gate.ok).toBe(false);
+    if (!gate.ok) expect(gate.response.status).toBe(402);
   });
 
   it("returns the business the waiter charges for", async () => {

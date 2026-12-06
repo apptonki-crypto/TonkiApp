@@ -75,6 +75,7 @@ docs/                   Spanish product/engineering docs (see below)
 Flow: business creates a `Charge` in MXN + QR → customer opens `/cobro/[token]` → `POST /api/cobro/[token]/intent` locks asset, amount, destination (the business admin's `wallet_address`) and a unique memo (`tonki-` + 16 hex) → the browser pays with Pollar `sendPayment` → `POST /api/cobro/[token]` with `tx_hash` → server verifies on Horizon (memo, destination, asset, amount, source) → `pay_status = confirmed` → `creditChargeForUser` awards Tonkis.
 
 - Tonkis are credited only after Horizon confirmation. Never credit on the client's word.
+- Before `sendPayment` the UI checks `intent.payer_funds` (spendable balance read on Horizon by `/intent`) and stops with an on-screen message when it is short. Pollar only reports `txFeeBumpInnerFailed` for an underfunded payment.
 - Horizon `not_found`/`unavailable` returns 202 `{ retry: true }`; the client retries.
 - The server never calls Pollar to quote, create orders or sign; the onramp (`RampLoadCard.tsx`) runs in the browser session.
 - Pollar Pay (`/v2/charges`) is unavailable (`BRANCH_NOT_FOUND`). Don't build on it.
@@ -86,13 +87,18 @@ Up to 5 dynamics per post. Kinds: `time_promo`, `going`, `promo_code`, `qr`, `co
 
 `DYNAMICS_CHAIN_MODE` = `off` (default, DB only) | `shadow` (DB authoritative, mirrored to contracts) | `on` (contract authoritative for kinds in `DYNAMICS_CHAIN_KINDS` with `chain_status = 'active'`). Stellar writes never happen inside a DB transaction. They are queued in `DynamicChainJob` (outbox, idempotent on `(dynamic_id, type, dedupe_key)`) and processed by the worker at `/api/internal/dynamics/chain` (Bearer `CRON_SECRET`). Full runbook: `docs/DINAMICAS_ONCHAIN.md`.
 
+## Membresía de negocio
+
+Un admin paga 350 MXN en XLM o USDC (según `PAYMENT_ASSETS`, 30 días) desde `MembershipHud` en `AdminHeader`. Flujo: `/api/admin/membership` (estado), `/intent`, `/settle` (verifica en Horizon con `verifyPaymentOnChain`). Lógica en `src/lib/membership/`. El GET de estado incluye `funds` (costo en cada activo contra el saldo de la wallet del admin) y `renewal_funds_alert` (vigente, vence en ≤ `RENEWAL_ALERT_DAYS` = 5 días y no alcanza en ningún activo): `MembershipHud` muestra un punto rojo y un aviso. Sin membresía vigente solo se permiten posts normales: CRM, airdrop, cobros, QR del local, meseros, premios, métricas y dinámicas devuelven 402 vía `requireActiveMemberAdminSession()` (y `requireActiveStaffSession` para meseros); las páginas se protegen con `redirectIfMembershipMissing()` en `app/admin/<ruta>/layout.tsx`.
+
 ## Environment
 
 `.env` / `.env.local` are gitignored. Never prefix server secrets with `NEXT_PUBLIC_`.
 
 - Core: `DATABASE_URL`, `AUTH_SECRET`, `APP_URL` / `NEXT_PUBLIC_APP_URL`
 - Pollar: `NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY`, `NEXT_PUBLIC_POLLAR_NETWORK`, `POLLAR_SECRET_KEY` (optional `POLLAR_TOKEN_VERIFY_URL`, `POLLAR_USERS_URL`)
-- Payments: `PAYMENT_ASSET` (`native` default or `CODE:ISSUER`), `PAYMENT_MXN_PER_ASSET` (else CoinGecko, 60 s cache), `HORIZON_URL`
+- Membership: `MEMBERSHIP_WALLET_ADDRESS` (wallet G... de Tonki que recibe la membresía de 350 MXN; necesita línea de confianza para cada activo no XLM de `PAYMENT_ASSETS`)
+- Payments: `PAYMENT_ASSETS` (comma list, e.g. `native,USDC:ISSUER`; first = default; the payer picks one by code in `/intent`), else `PAYMENT_ASSET` (`native` default or `CODE:ISSUER`). `PAYMENT_MXN_PER_<CODE>` / `PAYMENT_MXN_PER_ASSET` (default asset only) pin rates, else CoinGecko (60 s cache). `HORIZON_URL`. Every receiving wallet needs a trustline for each non-XLM asset; `/intent` checks it on Horizon.
 - Chain: `DYNAMICS_CHAIN_MODE`, `DYNAMICS_CHAIN_KINDS`, `STELLAR_DEPLOYER_SECRET_KEY`, `DYNAMIC_WASM_HASH`, `DYNAMICS_HASH_SECRET`, `DYNAMICS_MIN_BALANCE_XLM`, `CRON_SECRET`, `STELLAR_NETWORK`, `STELLAR_RPC_URL`, `STELLAR_NETWORK_PASSPHRASE`, `STELLAR_EXPLORER_URL`
 - Airdrop: `STELLAR_AIRDROP_NETWORK`, `STELLAR_HORIZON_URL`
 
@@ -109,4 +115,4 @@ Chain config reads env via functions taking an `env` argument (`readChainMode(en
 
 ## Docs (`docs/`, Spanish)
 
-`GENERAL.md` (what exists, route map) · `FLUJOS.md` (step-by-step flows) · `FALTANTES.md` (what's missing or not operable) · `COBROS_POLLAR_TECNICO.md` (payments, engineering; the file without a suffix is the summary for management) · `RAMP_REGISTRO.md` (onramp registration not yet built) · `DINAMICAS_ONCHAIN.md` (Soroban rollout) · `PERFIL_EMPRESA_Y_LUGARES_TECNICO.md` (business profile and places hive; same suffix convention). Read the relevant doc before changing a domain, and update it when behavior changes.
+`GENERAL.md` (what exists, route map) · `FLUJOS.md` (step-by-step flows) · `FALTANTES.md` (what's missing or not operable) · `COBROS_POLLAR_TECNICO.md` (payments, engineering; the file without a suffix is the summary for management) · `RAMP_REGISTRO.md` (onramp registration not yet built) · `DINAMICAS_ONCHAIN.md` (Soroban rollout) · `PERFIL_EMPRESA_Y_LUGARES_TECNICO.md` (business profile and places hive; same suffix convention) · `DESPLIEGUE.md` (production deploy checklist). Read the relevant doc before changing a domain, and update it when behavior changes.

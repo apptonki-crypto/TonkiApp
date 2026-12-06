@@ -127,14 +127,12 @@ export function clearSessionCookie(res: NextResponse): void {
 }
 
 export async function getSessionFromCookies(): Promise<SessionClaims | null> {
-  try {
-    const store = await cookies();
-    const token = store.get(SESSION_COOKIE_NAME)?.value;
-    if (!token) return null;
-    return decodeToken(token);
-  } catch {
-    return null;
-  }
+  // cookies() va fuera del try: si se atrapa, Next no se entera de que la ruta es
+  // dinámica y la prerenderiza como estática (sin sesión ni gates por request).
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE_NAME)?.value;
+  if (!token) return null;
+  return decodeToken(token);
 }
 
 /** Authenticated user id from httpOnly session cookie, or null. */

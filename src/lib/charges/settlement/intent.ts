@@ -8,12 +8,18 @@ import {
   PAY_STATUS_AWAITING,
   PAY_STATUS_CONFIRMED,
   STELLAR_ACCOUNT_PATTERN,
+  PAY_ASSET_UNAVAILABLE,
   createPaymentMemo,
-  readSettlementAsset,
+  pickSettlementAsset,
+  readHorizonUrl,
   readSettlementNetwork,
+  sameSettlementAsset,
   settlementAssetCode,
   type SettlementAsset,
 } from "src/lib/charges/settlement/config";
+import { checkDestinationAccount } from "src/lib/charges/settlement/horizon";
+import { RAMP_REPLACEABLE_STATES } from "src/lib/charges/settlement/rampOrder";
+import { payerFundsForIntent, readPayerAccount } from "src/lib/wallet/funds";
 import {
   RateUnavailableError,
   assetAmountForPesos,
@@ -84,6 +90,9 @@ export function intentFromCharge(charge: {
 /**
  * Freezes how much the customer must send: asset amount, destination wallet and
  * memo. Only the first customer to start paying can settle this charge.
+ * `requestedAsset` is a code from `PAYMENT_ASSETS` (`XLM`, `USDC`); without it the
+ * customer resumes their locked intent, or gets the default asset. Asking for another
+ * asset re-quotes the same lock, unless a ramp order is loading the old one.
  */
 export async function lockPaymentIntent(
   token: string,
@@ -91,8 +100,15 @@ export async function lockPaymentIntent(
   deps: {
     readRate?: typeof readMxnPerAsset;
     now?: () => Date;
-  } = {}
+    checkDestination?: typeof checkDestinationAccount;
+    readPayer?: typeof readPayerAccount;
+  } = {},
+  requestedAsset: string | null = null
 ): Promise<LockIntentResult> {
+  const pickedAsset = pickSettlementAsset(requestedAsset);
+  if (!pickedAsset) {
+    return { ok: false, status: 400, error: PAY_ASSET_UNAVAILABLE };
+  }
   if (!isChargeToken(token)) {
     return { ok: false, status: 404, error: "Este código no existe." };
   }
@@ -100,7 +116,7 @@ export async function lockPaymentIntent(
 
   const user = await prisma.user.findUnique({
     where: { user_id: userId },
-    select: { user_id: true, type: true, status: true },
+    select: { user_id: true, type: true, status: true, wallet_address: true },
   });
   if (!user || user.status !== "active") {
     return { ok: false, status: 401, error: "No autenticado" };
@@ -126,6 +142,8 @@ export async function lockPaymentIntent(
       pay_network: true,
       pay_payer_user_id: true,
       pay_status: true,
+      ramp_order_id: true,
+      ramp_order_state: true,
       admin: { select: { wallet_address: true } },
     },
   });
@@ -156,9 +174,31 @@ export async function lockPaymentIntent(
       error: "Otro cliente ya está pagando este cobro.",
     };
   }
-  if (charge.pay_payer_user_id === userId) {
+  const withFunds = async (intent: PaymentIntent): Promise<PaymentIntent> => ({
+    ...intent,
+    payer_funds: await payerFundsForIntent(intent, user.wallet_address, deps.readPayer),
+  });
+
+  const relocking = charge.pay_payer_user_id === userId;
+  if (relocking) {
     const existing = intentFromCharge(charge);
-    if (existing) return { ok: true, intent: existing };
+    const lockedAsset = assetFromColumns(charge.pay_asset_code, charge.pay_asset_issuer);
+    if (
+      existing &&
+      lockedAsset &&
+      (!requestedAsset || sameSettlementAsset(lockedAsset, pickedAsset))
+    ) {
+      return { ok: true, intent: await withFunds(existing) };
+    }
+    const rampBusy =
+      charge.ramp_order_id && !RAMP_REPLACEABLE_STATES.includes(charge.ramp_order_state ?? "");
+    if (existing && rampBusy) {
+      return {
+        ok: false,
+        status: 409,
+        error: `Ya estás cargando saldo en ${existing.asset_code}. Paga este cobro con ${existing.asset_code}.`,
+      };
+    }
   }
 
   const destination = charge.admin.wallet_address?.trim() ?? "";
@@ -170,7 +210,26 @@ export async function lockPaymentIntent(
     };
   }
 
-  const asset = readSettlementAsset();
+  const asset = pickedAsset;
+  const destinationCheck = await (deps.checkDestination ?? checkDestinationAccount)(
+    readHorizonUrl(),
+    destination,
+    asset
+  );
+  if (destinationCheck === "missing") {
+    return {
+      ok: false,
+      status: 409,
+      error: "La wallet del negocio no está activa en la red. Avísale al negocio.",
+    };
+  }
+  if (destinationCheck === "no_trustline") {
+    return {
+      ok: false,
+      status: 409,
+      error: `La wallet del negocio no acepta ${settlementAssetCode(asset)}. Avísale al negocio.`,
+    };
+  }
   let rate: Prisma.Decimal;
   try {
     rate = await (deps.readRate ?? readMxnPerAsset)(asset);
@@ -196,7 +255,9 @@ export async function lockPaymentIntent(
     where: {
       charge_id: charge.charge_id,
       status: CHARGE_STATUS_PENDING,
-      pay_payer_user_id: null,
+      ...(relocking
+        ? { pay_payer_user_id: userId, pay_status: PAY_STATUS_AWAITING }
+        : { pay_payer_user_id: null }),
     },
     data: {
       pay_asset_code: settlementAssetCode(asset),
@@ -231,5 +292,5 @@ export async function lockPaymentIntent(
   if (!intent) {
     return { ok: false, status: 500, error: "No se pudo preparar el pago." };
   }
-  return { ok: true, intent };
+  return { ok: true, intent: await withFunds(intent) };
 }

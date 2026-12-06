@@ -53,9 +53,10 @@ Módulos en `src/lib/charges/settlement/`:
 | Archivo | Responsabilidad |
 |---|---|
 | `config.ts` | Activo, red, Horizon, memo `tonki-` + 16 hex. |
-| `rate.ts` | Pesos por unidad. `PAYMENT_MXN_PER_ASSET` o CoinGecko, caché 60 s. `assetAmountForPesos` redondea hacia arriba a 7 decimales. |
-| `intent.ts` | Primer pagador gana. Destino = `charge.admin.wallet_address`. Escribe `pay_*` con `updateMany` donde `pay_payer_user_id` es null. |
-| `horizon.ts` | Lee la tx y sus pagos. Razones: `not_found`, `failed`, `memo_mismatch`, `no_matching_payment`, `underpaid`, `unavailable`. |
+| `rate.ts` | Pesos por unidad. Tipo fijo (`pinnedMxnPerAsset`: `PAYMENT_MXN_PER_<CÓDIGO>`, o `PAYMENT_MXN_PER_ASSET` para el predeterminado) o CoinGecko, caché 60 s. `assetAmountForPesos` redondea hacia arriba a 7 decimales. |
+| `intent.ts` | Primer pagador gana. Destino = `charge.admin.wallet_address`. Body opcional `{ asset }` (código de `PAYMENT_ASSETS`; otro código → 400). Sin `asset`, el mismo pagador retoma su intent. Si pide otro activo, se recotiza su bloqueo con memo nuevo (`updateMany` donde el pagador es él y `pay_status = awaiting`), salvo que tenga una orden de ramp en curso (409). La UI bloquea el cambio si ya guardó un hash de transferencia. Antes de bloquear revisa en Horizon (`checkDestinationAccount`) que la wallet exista y, si el activo no es XLM, que tenga la línea de confianza; si no, 409 sin bloquear. Si Horizon no responde, deja seguir. Escribe `pay_*` con `updateMany` donde `pay_payer_user_id` es null. El intent de membresía (`src/lib/membership/intent.ts`) hace el mismo chequeo con `MEMBERSHIP_WALLET_ADDRESS` y responde 503. Ambos devuelven `intent.payer_funds` (saldo gastable de la wallet del pagador contra `amount`, leído en Horizon al bloquear); si `enough === false` la UI muestra cuánto tiene y cuánto necesita y **no llama a `sendPayment`**. Si no se pudo leer el saldo (`enough: null`) se paga igual. |
+| `funds.ts` | `GET /api/cobro/[token]/funds`: antes de pagar, costo del cobro en cada activo de `PAYMENT_ASSETS` contra el saldo del cliente (`quotePayerFunds` en `src/lib/wallet/funds.ts`). Solo informa; se muestra en el selector de activo y se vuelve a leer tras cargar saldo con el ramp. Saldo gastable: en XLM descuenta la reserva mínima `(2 + subentradas + num_sponsoring − num_sponsored) × 0.5` y lo comprometido en ofertas; la comisión no, porque la paga Pollar con fee bump. |
+| `horizon.ts` | Lee la tx y sus pagos. Razones: `not_found`, `failed`, `memo_mismatch`, `no_matching_payment`, `underpaid`, `unavailable`. `checkDestinationAccount` lee `/accounts/{id}`: `ok`, `missing`, `no_trustline`, `unavailable`. Sin este chequeo, un destino inexistente solo llega del SDK como `txFeeBumpInnerFailed` (la operación falla con `op_no_destination`). |
 | `settle.ts` | Hash válido, verificación, `pay_status = confirmed`, luego crédito. Conflicto de unicidad → 409. Si ya está confirmado, solo reintenta el crédito. |
 | `ramp.ts` | Elección de ruta, vista de la orden, `describeNoQuote`. Sin red. |
 | `rampOrder.ts` | Persistencia del id. Solo el pagador, cobro pendiente. Una orden nueva reemplaza la guardada solo si la anterior está `failed` o `refunded`; si no, 409. |
@@ -93,8 +94,10 @@ Para confirmar, la tx tiene que cumplir todo esto:
 
 | Variable | Efecto |
 |---|---|
-| `PAYMENT_ASSET` | `native` / `XLM` (default) o `CODE:ISSUER`. Lo decide el servidor. |
-| `PAYMENT_MXN_PER_ASSET` | Fija el tipo de cambio. Sin ella, CoinGecko (XLM, USDC, EURC). |
+| `PAYMENT_ASSETS` | Lista separada por comas de activos con los que se puede pagar, p. ej. `native,USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN` (USDC de Circle en mainnet). El primero es el predeterminado. El pagador elige por código en `/intent` (`{ "asset": "USDC" }`); el servidor solo acepta códigos de la lista. |
+| `PAYMENT_ASSET` | Activo único si no hay `PAYMENT_ASSETS`: `native` / `XLM` (default) o `CODE:ISSUER`. |
+| `PAYMENT_MXN_PER_<CÓDIGO>` | Fija el tipo de cambio de ese activo, p. ej. `PAYMENT_MXN_PER_USDC`. |
+| `PAYMENT_MXN_PER_ASSET` | Fija el tipo de cambio del activo predeterminado. Sin tipo fijo, CoinGecko (XLM, USDC, EURC). |
 | Red Pollar | `readPollarNetwork()` elige Horizon testnet o mainnet. |
 | `HORIZON_URL` | Sustituye el Horizon de esa red. |
 

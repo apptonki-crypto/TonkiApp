@@ -7,6 +7,7 @@ import {
   RateUnavailableError,
   assetAmountForPesos,
   formatAssetAmount,
+  pinnedMxnPerAsset,
   readMxnPerAsset,
 } from "./rate";
 
@@ -74,5 +75,24 @@ describe("parseSettlementAsset", () => {
   it("rejects a malformed asset instead of guessing", () => {
     expect(() => parseSettlementAsset("USDC")).toThrow();
     expect(() => parseSettlementAsset("USDC:not-an-issuer")).toThrow();
+  });
+});
+
+describe("pinnedMxnPerAsset con varios activos", () => {
+  const ISSUER = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+  const usdc = parseSettlementAsset(`USDC:${ISSUER}`);
+  const env = (vars: Record<string, string>) =>
+    ({ PAYMENT_ASSETS: `native,USDC:${ISSUER}`, ...vars }) as unknown as NodeJS.ProcessEnv;
+
+  it("PAYMENT_MXN_PER_ASSET fija solo el activo predeterminado", () => {
+    const e = env({ PAYMENT_MXN_PER_ASSET: "2.5" });
+    expect(pinnedMxnPerAsset({ type: "native" }, e)).toBe("2.5");
+    expect(pinnedMxnPerAsset(usdc, e)).toBeNull();
+  });
+
+  it("PAYMENT_MXN_PER_<CÓDIGO> fija ese activo y gana sobre el general", () => {
+    const e = env({ PAYMENT_MXN_PER_ASSET: "2.5", PAYMENT_MXN_PER_USDC: "18", PAYMENT_MXN_PER_XLM: "3" });
+    expect(pinnedMxnPerAsset(usdc, e)).toBe("18");
+    expect(pinnedMxnPerAsset({ type: "native" }, e)).toBe("3");
   });
 });

@@ -1,12 +1,12 @@
 import { apiError, apiSuccess } from "src/lib/api/response";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { loadAirdropEligibleUsers } from "src/lib/airdrop/loadAirdropEligibleUsers";
 import { prepareAirdropTransaction } from "src/lib/airdrop/sendAirdropTransaction";
 
 /** Arma la transacción sin firmar; la firma y el envío los hace el negocio con Pollar. */
 export async function POST() {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const { config, users, sourcePublicKey } = await loadAirdropEligibleUsers(

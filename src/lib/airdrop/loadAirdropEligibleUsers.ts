@@ -82,12 +82,19 @@ async function loadBusinessStats(
 }
 
 /**
- * Lista elegible del airdrop. La audiencia decide quién entra (`all`: cualquier cliente con
- * Tonkis; `hive`: solo quien tiene visitas a este negocio). El criterio decide el peso del
- * reparto: Tonkis, visitas o pesos consumidos. Con `all` los Tonkis son los de por vida en
- * toda la red; con `hive` son los ganados en este negocio.
+ * Lista elegible del airdrop: solo clientes con wallet que ya desbloquearon este negocio en su
+ * colmena (visitas por QR o consumo). El criterio decide el peso del reparto: Tonkis ganados en
+ * este negocio, visitas o pesos consumidos. `overrides` previsualiza criterio/límite sin guardar.
  */
-export async function loadAirdropEligibleUsers(adminUserId: string): Promise<{
+export type AirdropPreviewOverrides = {
+  criteria?: AirdropCriteria;
+  max_users?: number;
+};
+
+export async function loadAirdropEligibleUsers(
+  adminUserId: string,
+  overrides: AirdropPreviewOverrides = {}
+): Promise<{
   config: AirdropConfigSnapshot | null;
   sourcePublicKey: string | null;
   users: AirdropUserRow[];
@@ -103,29 +110,18 @@ export async function loadAirdropEligibleUsers(adminUserId: string): Promise<{
     }),
   ]);
 
-  const criteria = normalizeAirdropCriteria(config?.criteria);
-  const audience = normalizeAirdropAudience(config?.audience);
-  const limit =
-    config?.max_users && config.max_users > 0 ? config.max_users : 10;
+  const criteria = normalizeAirdropCriteria(
+    overrides.criteria ?? config?.criteria
+  );
+  const audience = normalizeAirdropAudience();
+  const configuredMax = overrides.max_users ?? config?.max_users;
+  const limit = configuredMax && configuredMax > 0 ? configuredMax : 10;
 
   const business = await loadBusinessStats(adminUserId);
 
-  let candidateIds: string[];
-  const globalPoints = new Map<string, number>();
-  if (audience === "hive") {
-    candidateIds = [...business.entries()]
-      .filter(([, s]) => s.days.size > 0)
-      .map(([id]) => id);
-  } else {
-    const grouped = await prisma.reward.groupBy({
-      by: ["user_id"],
-      _sum: { points: true },
-    });
-    for (const g of grouped) globalPoints.set(g.user_id, g._sum.points ?? 0);
-    candidateIds = grouped
-      .filter((g) => (g._sum.points ?? 0) >= 1)
-      .map((g) => g.user_id);
-  }
+  const candidateIds = [...business.entries()]
+    .filter(([, st]) => st.days.size > 0)
+    .map(([id]) => id);
 
   const customers =
     candidateIds.length === 0
@@ -134,6 +130,7 @@ export async function loadAirdropEligibleUsers(adminUserId: string): Promise<{
           where: {
             user_id: { in: candidateIds },
             type: { notIn: ["admin", "staff"] },
+            AND: [{ wallet_address: { not: null } }, { wallet_address: { not: "" } }],
           },
           select: { user_id: true, name: true, wallet_address: true },
         });
@@ -141,10 +138,7 @@ export async function loadAirdropEligibleUsers(adminUserId: string): Promise<{
   const ranked: AirdropEligibleInput[] = customers
     .map((user) => {
       const b = business.get(user.user_id);
-      const tonkis =
-        audience === "hive"
-          ? (b?.tonkis ?? 0)
-          : (globalPoints.get(user.user_id) ?? 0);
+      const tonkis = b?.tonkis ?? 0;
       const visits = b?.days.size ?? 0;
       const spent = Math.round((b?.spent ?? 0) * 100) / 100;
       const score =
@@ -159,7 +153,7 @@ export async function loadAirdropEligibleUsers(adminUserId: string): Promise<{
         score,
       };
     })
-    .filter((row) => row.score > 0)
+    .filter((row) => row.score > 0 && Boolean(row.wallet_address?.trim()))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 

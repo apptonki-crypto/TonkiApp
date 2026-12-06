@@ -19,6 +19,7 @@ import {
 } from "src/lib/posts/schemas";
 import { readJsonSafely } from "src/lib/api/readJsonSafely";
 import { notifyPostUploadWeightRejected } from "src/lib/posts/notifyUploadRejected";
+import { OPEN_MEMBERSHIP_EVENT } from "src/lib/membership/events";
 import { PostDynamicsComposer } from "src/components/posts/PostDynamicsComposer";
 import {
   buildDynamicCreates,
@@ -46,11 +47,14 @@ export type PostComposerFormProps = {
   className?: string;
   /** Called after a successful publish (feed can refetch). */
   onPublished?: () => void;
+  /** Sin membresía: oculta el editor de dinámicas y muestra cómo desbloquearlas. */
+  dynamicsLocked?: boolean;
 };
 
 export function PostComposerForm({
   className,
   onPublished,
+  dynamicsLocked = false,
 }: PostComposerFormProps) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -327,7 +331,22 @@ export function PostComposerForm({
         </div>
       </div>
 
-      <PostDynamicsComposer drafts={dynamics} onChange={setDynamics} />
+      {dynamicsLocked ? (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-tonki-border bg-tonki-elevated px-4 py-3">
+          <p className="text-sm text-tonki-text-secondary">
+            Las dinámicas (promos, códigos, QR, consumo) requieren membresía.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event(OPEN_MEMBERSHIP_EVENT))}
+            className="shrink-0 rounded-full bg-tonki-cta px-3 py-1.5 text-xs font-semibold text-tonki-cta-fg"
+          >
+            Ver membresía
+          </button>
+        </div>
+      ) : (
+        <PostDynamicsComposer drafts={dynamics} onChange={setDynamics} />
+      )}
 
       {imageDraftItems.length > 0 && (
         <ImageAttachmentGrid

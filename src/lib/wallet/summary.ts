@@ -1,7 +1,6 @@
 import type { PollarNetwork } from "src/lib/auth/pollarPublicConfig";
 import {
   readHorizonUrl,
-  readSettlementAsset,
   readSettlementNetwork,
 } from "src/lib/charges/settlement/config";
 import { fetchAccountMovements, fetchAccountSnapshot } from "src/lib/wallet/horizon";
@@ -28,7 +27,7 @@ export async function readWalletSummary(
   const snapshot = await fetchAccountSnapshot(readHorizonUrl(network), address, fetchImpl);
   if (!snapshot.funded) return { ...base, funded: false, balances: [], total_mxn: null };
 
-  const valued = await valueBalances(snapshot.balances, readSettlementAsset(), fetchImpl);
+  const valued = await valueBalances(snapshot.balances, fetchImpl);
   return { ...base, funded: true, ...valued };
 }
 

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { apiError, apiSuccess } from "src/lib/api/response";
 import { parseRequestJson } from "src/lib/api/readJsonSafely";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { loadAirdropEligibleUsers } from "src/lib/airdrop/loadAirdropEligibleUsers";
 import { airdropConfirmBodySchema } from "src/lib/airdrop/schemas";
 import { confirmAirdropTransaction } from "src/lib/airdrop/sendAirdropTransaction";
@@ -13,7 +13,7 @@ import { confirmAirdropTransaction } from "src/lib/airdrop/sendAirdropTransactio
  */
 export async function POST(req: Request) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const raw = await parseRequestJson(req);

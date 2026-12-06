@@ -30,15 +30,25 @@ export async function POST(
       return apiError("Post inválido", 400);
     }
 
-    // Incrementar vistas sin tocar `updated_at`: un `post.update` dispara @updatedAt
-    // y haría que todo el feed marque "Editado" tras la primera vista.
-    const affected = await prisma.$executeRaw`
-      UPDATE \`Post\` SET \`view_count\` = \`view_count\` + 1 WHERE \`post_id\` = ${pid.data}
-    `;
-    const rowsTouched =
-      typeof affected === "bigint" ? Number(affected) : affected;
-    if (!Number.isFinite(rowsTouched) || rowsTouched === 0) {
+    const post = await prisma.post.findUnique({
+      where: { post_id: pid.data },
+      select: { post_id: true },
+    });
+    if (!post) {
       return apiError("Publicación no encontrada", 404);
+    }
+
+    // Una vista por cuenta y publicación: el insert con PK compuesta es el dedupe.
+    const inserted = await prisma.postView.createMany({
+      data: [{ post_id: pid.data, user_id: session.userId }],
+      skipDuplicates: true,
+    });
+
+    if (inserted.count > 0) {
+      // SQL crudo para no tocar `updated_at` (@updatedAt marcaría "Editado").
+      await prisma.$executeRaw`
+        UPDATE \`Post\` SET \`view_count\` = \`view_count\` + 1 WHERE \`post_id\` = ${pid.data}
+      `;
     }
 
     const row = await prisma.post.findUnique({

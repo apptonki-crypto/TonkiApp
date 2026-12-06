@@ -9,7 +9,7 @@ import { PAY_STATUS_AWAITING } from "src/lib/charges/settlement/config";
 export const RAMP_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const RAMP_STATE_PATTERN = /^[a-z][a-z0-9_]{0,19}$/;
 /** States after which Pollar will not move the order again to completion. */
-const RAMP_REPLACEABLE_STATES = ["failed", "refunded"];
+export const RAMP_REPLACEABLE_STATES = ["failed", "refunded"];
 
 export type RecordRampOrderResult =
   | { ok: true }

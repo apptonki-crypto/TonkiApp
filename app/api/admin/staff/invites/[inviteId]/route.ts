@@ -1,5 +1,5 @@
 import { logAndRespondAuthInfrastructureError } from "src/lib/api/authRouteCatch";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { apiError, apiSuccess } from "src/lib/api/response";
 import { revokeStaffInvite } from "src/lib/staff/invites";
 import { staffInviteIdSchema } from "src/lib/staff/schemas";
@@ -9,7 +9,7 @@ type RouteContext = { params: Promise<{ inviteId: string }> };
 /** Cancela una invitación pendiente. */
 export async function DELETE(_req: Request, context: RouteContext) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
     const { inviteId } = await context.params;
     const parsed = staffInviteIdSchema.safeParse(inviteId);

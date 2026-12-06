@@ -16,8 +16,14 @@ export type FetchAdminAirdropResult =
 
 export async function fetchAdminAirdrop(opts: {
   networkErrorMessage: string;
+  /** Previsualiza otra audiencia/criterio/límite sin guardar. */
+  preview?: { criteria?: string; max_users?: number };
 }): Promise<FetchAdminAirdropResult> {
-  return fetchSessionJson("/api/admin/airdrop", {
+  const params = new URLSearchParams();
+  if (opts.preview?.criteria) params.set("criteria", opts.preview.criteria);
+  if (opts.preview?.max_users) params.set("max_users", String(opts.preview.max_users));
+  const qs = params.toString();
+  return fetchSessionJson(`/api/admin/airdrop${qs ? `?${qs}` : ""}`, {
     networkErrorMessage: opts.networkErrorMessage,
     parse: (body) => {
       if (!isAirdropPageSuccess(body)) return null;
@@ -42,7 +48,7 @@ export async function fetchAdminAirdrop(opts: {
         max_users,
         periodicity_months,
         criteria: normalizeAirdropCriteria(criteria),
-        audience: normalizeAirdropAudience(audience),
+        audience: normalizeAirdropAudience(),
         users,
       };
     },

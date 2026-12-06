@@ -1,3 +1,5 @@
+import { MEMBERSHIP_REQUIRED_MESSAGE } from "src/lib/membership/config";
+import { hasActiveMembership } from "src/lib/membership/status";
 import { randomUUID } from "crypto";
 
 import prisma from "src/lib/db";
@@ -198,6 +200,12 @@ export async function POST(req: Request) {
       return apiError("Dinámicas inválidas.", 400);
     }
     const dynamicsRaw = typeof dynamicsField === "string" ? dynamicsField : "";
+    if (
+      dynamicsRaw.trim() &&
+      !(await hasActiveMembership(userId))
+    ) {
+      return apiError(MEMBERSHIP_REQUIRED_MESSAGE, 402);
+    }
     const establishmentId = dynamicsRaw.trim()
       ? await findFirstAdminEstablishmentId(userId)
       : null;

@@ -23,8 +23,8 @@ generator client {
 model User {
   // Cambie user-id a 36 char por los -
   user_id           String    @id @default(uuid()) @db.Char(36)
-  // Quite que el email fuera unico igual que la wallet temporalmente para pruebas
-  email             String?   @db.VarChar(100)
+  // Un correo = una cuenta (el login une por correo; duplicados bloquean el acceso).
+  email             String?   @unique @db.VarChar(100)
   name              String    @db.VarChar(100)
   first_name        String?   @db.VarChar(50)
   paternal_surname  String?   @db.VarChar(50)
@@ -56,6 +56,7 @@ model User {
   dynamic_participations   PostDynamicParticipation[]
   check_ins                EstablishmentCheckIn[]
   prize_redemptions        PrizeRedemption[]
+  memberships              Membership[]
 }
 
 model AuthIdentity {
@@ -91,9 +92,22 @@ model Post {
   author      User             @relation(fields: [author_id], references: [user_id])
   attachments PostAttachment[]
   dynamics    PostDynamic[]
+  views       PostView[]
 
   @@index([created_at(sort: Desc), post_id(sort: Asc)])
   @@index([author_id, created_at(sort: Desc), post_id(sort: Asc)])
+}
+
+/// Una vista por cuenta y publicación (evita recontar al recargar).
+model PostView {
+  post_id    String   @db.Char(36)
+  user_id    String   @db.Char(36)
+  created_at DateTime @default(now())
+
+  post Post @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+
+  @@id([post_id, user_id])
+  @@index([user_id])
 }
 
 model PostAttachment {
@@ -494,4 +508,28 @@ model StaffInvite {
   establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
 
   @@index([admin_id, created_at(sort: Desc)])
+}
+
+// Membresía de negocio: se paga en la moneda de liquidación y desbloquea las funciones avanzadas.
+model Membership {
+  membership_id    String    @id @default(uuid()) @db.Char(36)
+  admin_id         String    @db.Char(36)
+  amount_mxn       Decimal   @db.Decimal(12, 2)
+  pay_asset_code   String?   @db.VarChar(12)
+  pay_asset_issuer String?   @db.VarChar(56)
+  pay_amount       Decimal?  @db.Decimal(20, 7)
+  pay_rate_mxn     Decimal?  @db.Decimal(20, 8)
+  pay_destination  String?   @db.VarChar(56)
+  pay_memo         String?   @unique @db.VarChar(28)
+  pay_network      String?   @db.VarChar(10)
+  pay_status       String    @default("awaiting") @db.VarChar(20)
+  pay_tx_hash      String?   @unique @db.VarChar(64)
+  pay_confirmed_at DateTime?
+  starts_at        DateTime?
+  expires_at       DateTime?
+  created_at       DateTime  @default(now())
+
+  admin User @relation(fields: [admin_id], references: [user_id])
+
+  @@index([admin_id, pay_status])
 }

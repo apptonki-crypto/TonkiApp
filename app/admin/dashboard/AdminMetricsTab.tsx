@@ -1,5 +1,8 @@
 "use client";
 
+import { useMembership } from "src/components/membership/useMembership";
+import { OPEN_MEMBERSHIP_EVENT } from "src/lib/membership/events";
+
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -108,32 +111,69 @@ function TopPostsList({
   );
 }
 
+function MembershipRequiredNotice() {
+  return (
+    <div className="border-x border-tonki-border px-4 py-14 text-center">
+      <p className="text-sm text-tonki-text-secondary">
+        Las métricas están incluidas con la membresía.
+      </p>
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new Event(OPEN_MEMBERSHIP_EVENT))}
+        className="mt-4 rounded-full bg-tonki-cta px-4 py-2 text-sm font-semibold text-tonki-cta-fg"
+      >
+        Ver membresía
+      </button>
+    </div>
+  );
+}
+
 export function AdminMetricsTab() {
+  const membership = useMembership();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<AdminMetricsPayload | null>(null);
 
+  const applyResult = useCallback(
+    (result: Awaited<ReturnType<typeof fetchAdminMetrics>>) => {
+      if (!result.ok) {
+        setError(result.error);
+        setMetrics(null);
+      } else {
+        setMetrics(result.metrics);
+      }
+      setLoading(false);
+    },
+    []
+  );
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    applyResult(
+      await fetchAdminMetrics({
+        networkErrorMessage: "No se pudieron cargar las métricas",
+      })
+    );
+  }, [applyResult]);
 
-    const result = await fetchAdminMetrics({
-      networkErrorMessage: "No se pudieron cargar las métricas",
-    });
-
-    if (!result.ok) {
-      setError(result.error);
-      setMetrics(null);
-    } else {
-      setMetrics(result.metrics);
-    }
-
-    setLoading(false);
-  }, []);
+  const locked = membership !== null && !membership.active;
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (membership === null || locked) return;
+    // loading ya arranca en true; aquí solo se pide el dato.
+    let cancelled = false;
+    void fetchAdminMetrics({
+      networkErrorMessage: "No se pudieron cargar las métricas",
+    }).then((result) => {
+      if (!cancelled) applyResult(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyResult, membership, locked]);
+
+  if (locked) return <MembershipRequiredNotice />;
 
   if (loading && !metrics) {
     return (

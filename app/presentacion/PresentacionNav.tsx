@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PRESENTACION_NAV } from "./nav-items";
 
@@ -30,7 +31,7 @@ export function PresentacionNav() {
   return (
     <header className="sticky top-0 z-40 border-b border-tonki-chrome-border bg-tonki-chrome/95 text-tonki-chrome-text backdrop-blur-md">
       <div className="mx-auto flex w-full max-w-7xl items-center gap-4 px-4 py-3 sm:px-6">
-        <a href="/" className="flex shrink-0 items-center gap-2.5">
+        <Link href="/" className="flex shrink-0 items-center gap-2.5">
           <img
             src="/Logos-Tonki-SVG/Isotipo%20amarillo-crema.svg"
             alt=""
@@ -39,7 +40,7 @@ export function PresentacionNav() {
             className="h-9 w-9"
           />
           <span className="text-base font-bold tracking-tight">Tonki</span>
-        </a>
+        </Link>
         <nav
           aria-label="Secciones de la presentación"
           className="flex min-w-0 flex-1 gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"

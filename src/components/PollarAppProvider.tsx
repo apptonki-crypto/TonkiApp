@@ -4,9 +4,8 @@ import { PollarProvider, usePollar } from "@pollar/react";
 import {
   createContext,
   useContext,
-  useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -44,13 +43,18 @@ export function usePollarReady(): boolean {
   return useContext(PollarReadyContext);
 }
 
+function subscribeNoop(): () => void {
+  return () => {};
+}
+
 export function PollarAppProvider({ children }: { children: ReactNode }) {
   const apiKey = readPollarPublishableKey();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  // false en el servidor y en la hidratación, true después en el cliente.
+  const mounted = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false
+  );
 
   if (!apiKey || !mounted) {
     return (

@@ -11,6 +11,7 @@ import {
 import {
   PAY_STATUS_CONFIRMED,
   STELLAR_ACCOUNT_PATTERN,
+  readSettlementAssetCodes,
 } from "src/lib/charges/settlement/config";
 import { formatPesosFromCents } from "src/lib/charges/tonkis";
 import type { ChargePreview } from "src/lib/charges/types";
@@ -108,6 +109,7 @@ export async function loadChargePreview(
       claimed_by_user_id: true,
       pay_status: true,
       pay_payer_user_id: true,
+      pay_asset_code: true,
       ramp_order_id: true,
       ramp_order_state: true,
       admin: { select: { wallet_address: true } },
@@ -168,6 +170,8 @@ export async function loadChargePreview(
       // Only the payer sees the order id; it is useless to anyone else.
       ramp_order_id: payerIsViewer ? charge.ramp_order_id : null,
       ramp_order_state: payerIsViewer ? charge.ramp_order_state : null,
+      pay_assets: readSettlementAssetCodes(),
+      pay_asset_code: payerIsViewer ? charge.pay_asset_code : null,
     },
   };
 }

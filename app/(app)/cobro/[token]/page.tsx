@@ -212,6 +212,8 @@ export default function CobroPage() {
                 resuming={charge.payer_is_viewer && charge.pay_status !== null}
                 payStatus={charge.pay_status}
                 rampOrderId={charge.ramp_order_id}
+                payAssets={charge.pay_assets}
+                lockedAsset={charge.pay_asset_code}
                 onCredited={setCredited}
                 onError={handleError}
               />

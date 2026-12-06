@@ -1,6 +1,6 @@
 import { Prisma } from "src/generated/prisma/client";
 import { logAndRespondAuthInfrastructureError } from "src/lib/api/authRouteCatch";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { parseRequestJson } from "src/lib/api/readJsonSafely";
 import { apiError, apiSuccess } from "src/lib/api/response";
 import { productUpdateSchema } from "src/lib/crm/schemas";
@@ -11,7 +11,7 @@ type RouteContext = { params: Promise<{ productId: string }> };
 
 export async function PATCH(req: Request, context: RouteContext) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const { productId } = await context.params;

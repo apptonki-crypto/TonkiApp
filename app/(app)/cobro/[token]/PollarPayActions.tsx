@@ -5,8 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { PayAssetPicker } from "src/components/wallet/PayAssetPicker";
 import { readJsonSafely } from "src/lib/api/readJsonSafely";
+import { describeSendPaymentFailure, logSendPaymentFailure, isRecoveryRequired } from "src/lib/charges/settlement/sendFailure";
 import type { PaymentIntent } from "src/lib/charges/types";
+import type { AssetFunds } from "src/lib/wallet/funds";
+import { assetsWithEnough, insufficientFundsMessage } from "src/lib/wallet/fundsMessage";
 
 import { RampLoadCard } from "./RampLoadCard";
 
@@ -19,6 +23,10 @@ export type CreditedResult = {
 type SettleBody =
   | ({ success: true; message?: string } & CreditedResult)
   | { success: false; error?: string; retry?: boolean };
+
+type FundsBody = { success: true; funds: AssetFunds[] } | { success: false; error?: string };
+
+const RAMP_HINT = "O carga saldo con pesos aquí abajo.";
 
 type IntentBody =
   | { success: true; intent: PaymentIntent }
@@ -33,6 +41,10 @@ type Props = {
   payStatus: string | null;
   /** Pollar ramp order stored on the charge for this customer, to resume it. */
   rampOrderId: string | null;
+  /** Asset codes the customer can pay with; the first one is the default. */
+  payAssets: string[];
+  /** Asset of the intent this customer already locked, if any. */
+  lockedAsset: string | null;
   onCredited: (result: CreditedResult) => void;
   onError: (message: string) => void;
 };
@@ -85,22 +97,47 @@ export function PollarPayActions({
   resuming,
   payStatus,
   rampOrderId,
+  payAssets,
+  lockedAsset,
   onCredited,
   onError,
 }: Props) {
   const router = useRouter();
-  const { sendPayment, isAuthenticated, verified } = usePollar();
+  const { sendPayment, isAuthenticated, verified, openRecoveryModal } = usePollar();
   const [busy, setBusy] = useState<
     "preparing" | "sending" | "confirming" | null
   >(null);
   const [intent, setIntent] = useState<PaymentIntent | null>(null);
+  const [asset, setAsset] = useState<string>(
+    lockedAsset && payAssets.includes(lockedAsset) ? lockedAsset : (payAssets[0] ?? "XLM")
+  );
   const [storedHash, setStoredHash] = useState<string | null>(null);
   const [rampActive, setRampActive] = useState(false);
+  const [funds, setFunds] = useState<AssetFunds[] | null>(null);
+  const [fundsAlert, setFundsAlert] = useState<string | null>(null);
   const [funded, setFunded] = useState(false);
   const resumed = useRef(false);
 
   const loginHref = `/login?from=${encodeURIComponent(`/cobro/${token}`)}`;
   const signedIn = isAuthenticated && verified;
+
+  /** Saldo de la wallet contra el costo del cobro en cada activo. Solo informa. */
+  const loadFunds = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/cobro/${encodeURIComponent(token)}/funds`, {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const data = await readJsonSafely<FundsBody>(res);
+      if (res.ok && data?.success) setFunds(data.funds);
+    } catch {
+      // Sin saldo conocido se paga igual: el intent vuelve a revisar.
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (signedIn) void loadFunds();
+  }, [loadFunds, signedIn]);
 
   const settle = useCallback(
     async (hash: string): Promise<void> => {
@@ -167,6 +204,8 @@ export function PollarPayActions({
     const res = await fetch(`/api/cobro/${encodeURIComponent(token)}/intent`, {
       method: "POST",
       credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ asset }),
     });
     if (res.status === 401) {
       router.replace(loginHref);
@@ -183,7 +222,7 @@ export function PollarPayActions({
     }
     setIntent(data.intent);
     return data.intent;
-  }, [loginHref, onError, router, token]);
+  }, [asset, loginHref, onError, router, token]);
 
   const ensureRampIntent = useCallback(async () => {
     try {
@@ -197,8 +236,33 @@ export function PollarPayActions({
   const payFromWallet = useCallback(async () => {
     setBusy("preparing");
     try {
+      setFundsAlert(null);
       const locked = await lockIntent();
       if (!locked) {
+        setBusy(null);
+        return;
+      }
+      // Sin saldo suficiente no se llama a Pollar: la transferencia fallaría en la red.
+      const lockedFunds = locked.payer_funds;
+      if (lockedFunds) {
+        setFunds((prev) =>
+          prev
+            ? prev.map((f) =>
+                f.asset_code === lockedFunds.asset_code
+                  ? { ...f, available: lockedFunds.available, enough: lockedFunds.enough }
+                  : f
+              )
+            : prev
+        );
+      }
+      if (lockedFunds?.enough === false) {
+        setFundsAlert(
+          insufficientFundsMessage(
+            lockedFunds,
+            assetsWithEnough(funds, lockedFunds.asset_code),
+            RAMP_HINT
+          )
+        );
         setBusy(null);
         return;
       }
@@ -217,19 +281,15 @@ export function PollarPayActions({
         await settle(outcome.hash);
         return;
       }
-      onError(
-        outcome.status === "cosign_pending"
-          ? "Aprueba la transferencia en tu dispositivo y vuelve a intentar."
-          : outcome.status === "error" && outcome.details
-            ? outcome.details
-            : "No se pudo enviar el pago."
-      );
+      logSendPaymentFailure("cobro", outcome);
+      if (isRecoveryRequired(outcome)) openRecoveryModal();
+      onError(describeSendPaymentFailure(outcome));
       setBusy(null);
     } catch {
       onError("No se pudo enviar el pago.");
       setBusy(null);
     }
-  }, [lockIntent, onError, sendPayment, settle, token]);
+  }, [funds, lockIntent, onError, openRecoveryModal, sendPayment, settle, token]);
 
   if (!signedIn) {
     return (
@@ -247,6 +307,13 @@ export function PollarPayActions({
     );
   }
 
+  const selectedFunds = funds?.find((f) => f.asset_code === asset);
+  const shownFundsAlert =
+    fundsAlert ??
+    (selectedFunds?.enough === false
+      ? insufficientFundsMessage(selectedFunds, assetsWithEnough(funds, asset), RAMP_HINT)
+      : null);
+
   const label =
     busy === "preparing"
       ? "Preparando pago…"
@@ -258,6 +325,28 @@ export function PollarPayActions({
 
   return (
     <div className="space-y-3">
+      <PayAssetPicker
+        assets={payAssets}
+        value={asset}
+        // Tras enviar una transferencia, cambiar de activo la dejaría sin cobro que la reconozca.
+        disabled={busy !== null || rampActive || storedHash !== null}
+        funds={funds}
+        onChange={(code) => {
+          setAsset(code);
+          setFundsAlert(null);
+          if (intent && intent.asset_code !== code) setIntent(null);
+        }}
+      />
+
+      {shownFundsAlert && busy === null ? (
+        <p
+          role="alert"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-tonki-text"
+        >
+          {shownFundsAlert}
+        </p>
+      ) : null}
+
       <button
         type="button"
         disabled={busy !== null || rampActive}
@@ -298,7 +387,11 @@ export function PollarPayActions({
         disabled={busy !== null}
         ensureIntent={ensureRampIntent}
         onActiveChange={setRampActive}
-        onFunded={() => setFunded(true)}
+        onFunded={() => {
+          setFunded(true);
+          setFundsAlert(null);
+          void loadFunds();
+        }}
       />
     </div>
   );

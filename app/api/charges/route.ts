@@ -1,5 +1,5 @@
 import { logAndRespondAuthInfrastructureError } from "src/lib/api/authRouteCatch";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { parseRequestJson } from "src/lib/api/readJsonSafely";
 import { apiError, apiSuccess } from "src/lib/api/response";
 import { getPublicAppOrigin } from "src/lib/auth/publicAppOrigin";
@@ -7,7 +7,7 @@ import { createConsumptionCharge } from "src/lib/charges/createCharge";
 
 export async function POST(req: Request) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const json = await parseRequestJson(req);

@@ -40,3 +40,8 @@ Mientras el modo siga en `off`, las dinámicas actuales siguen funcionando solo 
 - **QR de presentación sin prueba de presencia.** Cualquiera con la foto del código registra una visita al día. Mitigación actual: rotar el código.
 - **Negocios viejos incompletos.** Siguen saliendo en Lugares. La obligación de completar la ficha aplica a quien entra ahora y a quien la migración no pudo marcar.
 - **Fotos y mapa.** Opcionales. La ficha pública se publica sin ellos.
+
+## Airdrop
+
+- **Sin fondeo desde pesos.** El airdrop reparte lo que el negocio ya tiene en su wallet Pollar. La idea de convertir el presupuesto en pesos a un activo estable o a CETES con Etherfuse no está construida: la API key se perdió y no hay integración en el código.
+- **Sin prueba real.** Falta correr un envío completo en testnet y luego uno chico en mainnet. Para TONKI, el negocio necesita saldo y cada cliente la trustline; si falta alguna, la preparación falla y lista las wallets.

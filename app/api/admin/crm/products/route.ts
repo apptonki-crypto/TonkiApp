@@ -1,6 +1,6 @@
 import { Prisma } from "src/generated/prisma/client";
 import { logAndRespondAuthInfrastructureError } from "src/lib/api/authRouteCatch";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { parseRequestJson } from "src/lib/api/readJsonSafely";
 import { apiError, apiSuccess } from "src/lib/api/response";
 import { productCreateSchema } from "src/lib/crm/schemas";
@@ -9,7 +9,7 @@ import prisma from "src/lib/db";
 
 export async function GET(req: Request) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const establishment = await prisma.establishment.findFirst({
@@ -45,7 +45,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const establishment = await prisma.establishment.findFirst({

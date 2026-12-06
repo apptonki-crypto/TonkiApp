@@ -61,7 +61,12 @@ export function getAirdropHorizonConfig(): {
   url: string;
   passphrase: string;
 } {
-  const network = (process.env.STELLAR_AIRDROP_NETWORK ?? "public")
+  // Debe coincidir con la red de la wallet Pollar que firma. Sin variable propia, se usa la de Pollar.
+  const fallback =
+    process.env.NEXT_PUBLIC_POLLAR_NETWORK?.trim().toLowerCase() === "testnet"
+      ? "testnet"
+      : "public";
+  const network = (process.env.STELLAR_AIRDROP_NETWORK ?? fallback)
     .trim()
     .toLowerCase();
   if (network === "testnet") {
@@ -89,12 +94,33 @@ export function formatHorizonError(err: unknown): {
   message: string;
   horizon: unknown | null;
 } {
-  const data =
+  // El SDK a veces deja el cuerpo de Horizon en `response.data` y a veces directo en `response`.
+  const response =
     err && typeof err === "object" && "response" in err
-      ? (err as { response?: { data?: unknown } }).response?.data
-      : err && typeof err === "object" && "data" in err
-        ? (err as { data?: unknown }).data
-        : null;
+      ? (err as { response?: unknown }).response
+      : undefined;
+  const data =
+    (response && typeof response === "object" && "data" in response
+      ? (response as { data?: unknown }).data
+      : undefined) ??
+    (response && typeof response === "object" && "title" in response
+      ? response
+      : undefined) ??
+    (err && typeof err === "object" && "data" in err
+      ? (err as { data?: unknown }).data
+      : null);
+  const status =
+    response && typeof response === "object" && "status" in response
+      ? (response as { status?: unknown }).status
+      : undefined;
+  if (status === 404 && !(data && typeof data === "object" && "extras" in data)) {
+    const { passphrase } = getAirdropHorizonConfig();
+    const net = passphrase === Networks.TESTNET ? "testnet" : "mainnet";
+    return {
+      message: `Una de las cuentas no existe en la red ${net} (Horizon 404). Revisa que tu wallet esté fondeada en esa red y que coincida con la red de Pollar.`,
+      horizon: data ?? null,
+    };
+  }
 
   if (data && typeof data === "object") {
     const extras = (data as { extras?: Record<string, unknown> }).extras;

@@ -1,5 +1,5 @@
 import { logAndRespondAuthInfrastructureError } from "src/lib/api/authRouteCatch";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { apiError, apiSuccess } from "src/lib/api/response";
 import { getPublicAppOrigin } from "src/lib/auth/publicAppOrigin";
 import { renderChargeQrDataUrl } from "src/lib/charges/chargeQr";
@@ -9,7 +9,7 @@ import {
 } from "src/lib/establishment/presentation";
 
 async function respond(req: Request, rotate: boolean) {
-  const gate = await requireActiveAdminSession();
+  const gate = await requireActiveMemberAdminSession();
   if (!gate.ok) return gate.response;
 
   const result = await ensurePresentationToken(gate.userId, { rotate });

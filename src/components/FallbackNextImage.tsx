@@ -1,7 +1,7 @@
 "use client";
 
 import Image, { type ImageProps } from "next/image";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import {
   TONKI_IMAGE_FALLBACK_CLASS,
@@ -26,22 +26,16 @@ export function FallbackNextImage({
   fallbackClassName = TONKI_IMAGE_FALLBACK_CLASS,
   ...props
 }: FallbackNextImageProps) {
-  const [usingFallback, setUsingFallback] = useState(() => !src);
-  const [currentSrc, setCurrentSrc] = useState(() =>
-    src ? src : fallbackSrc
-  );
-
-  useEffect(() => {
-    setUsingFallback(!src);
-    setCurrentSrc(src ? src : fallbackSrc);
-  }, [fallbackSrc, src]);
+  // Guarda qué src falló; si cambia el src, se vuelve a intentar sin efecto.
+  const [failedSrc, setFailedSrc] = useState<typeof src | null>(null);
+  const usingFallback = !src || failedSrc === src;
+  const currentSrc = usingFallback ? fallbackSrc : src;
 
   const handleError = useCallback(() => {
-    if (currentSrc !== fallbackSrc) {
-      setCurrentSrc(fallbackSrc);
-      setUsingFallback(true);
+    if (!usingFallback) {
+      setFailedSrc(src);
     }
-  }, [currentSrc, fallbackSrc]);
+  }, [src, usingFallback]);
 
   return (
     <Image

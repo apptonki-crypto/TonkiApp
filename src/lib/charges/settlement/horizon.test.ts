@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Prisma } from "src/generated/prisma/client";
 
-import { verifyPaymentOnChain, type ExpectedPayment } from "./horizon";
+import {
+  checkDestinationAccount,
+  verifyPaymentOnChain,
+  type ExpectedPayment,
+} from "./horizon";
 
 const HORIZON = "https://horizon-testnet.stellar.org";
 const BUSINESS = `G${"B".repeat(55)}`;
@@ -133,5 +137,41 @@ describe("verifyPaymentOnChain", () => {
       ok: false,
       reason: "unavailable",
     });
+  });
+});
+
+describe("checkDestinationAccount", () => {
+  const USDC = { type: "credit_alphanum4" as const, code: "USDC", issuer: PAYER };
+  const account = (balances: unknown[]): typeof fetch =>
+    vi.fn(async () => json({ balances })) as unknown as typeof fetch;
+
+  it("cuenta que existe, pago en XLM: ok", async () => {
+    const f = account([{ asset_type: "native" }]);
+    expect(await checkDestinationAccount(HORIZON, BUSINESS, { type: "native" }, f)).toBe("ok");
+    expect(f).toHaveBeenCalledWith(`${HORIZON}/accounts/${BUSINESS}`, expect.anything());
+  });
+
+  it("cuenta que no existe (404): missing", async () => {
+    const f = vi.fn(async () => json({ status: 404 }, 404)) as unknown as typeof fetch;
+    expect(await checkDestinationAccount(HORIZON, BUSINESS, { type: "native" }, f)).toBe("missing");
+  });
+
+  it("activo emitido con línea de confianza: ok; sin ella: no_trustline", async () => {
+    const withTrust = account([
+      { asset_type: "native" },
+      { asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: PAYER },
+    ]);
+    expect(await checkDestinationAccount(HORIZON, BUSINESS, USDC, withTrust)).toBe("ok");
+    const without = account([{ asset_type: "native" }]);
+    expect(await checkDestinationAccount(HORIZON, BUSINESS, USDC, without)).toBe("no_trustline");
+  });
+
+  it("Horizon caído o con error 5xx: unavailable", async () => {
+    const down = vi.fn(async () => {
+      throw new Error("ECONNRESET");
+    }) as unknown as typeof fetch;
+    expect(await checkDestinationAccount(HORIZON, BUSINESS, { type: "native" }, down)).toBe("unavailable");
+    const err = vi.fn(async () => json({}, 503)) as unknown as typeof fetch;
+    expect(await checkDestinationAccount(HORIZON, BUSINESS, { type: "native" }, err)).toBe("unavailable");
   });
 });

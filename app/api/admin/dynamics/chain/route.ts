@@ -1,5 +1,5 @@
 import { apiError, apiSuccess } from "src/lib/api/response";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { getSignerBudget } from "src/lib/posts/chain/budget";
 import { readChainMode } from "src/lib/posts/chain/config";
 import { getChainCostReport } from "src/lib/posts/chain/costs";
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 /** Cost, queue health and signer balance for the on-chain dynamics (admin only). */
 export async function GET(req: Request) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const days = Number(new URL(req.url).searchParams.get("days") ?? 30);

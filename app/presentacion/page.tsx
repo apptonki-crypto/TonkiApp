@@ -59,11 +59,6 @@ const values = [
     text: "Los puntos se redimen en cualquier negocio de la red. El comercio vecino trae clientes y el costo de adquisición baja.",
     span: "xl:col-span-5",
   },
-  {
-    title: "Publicidad que rinde",
-    text: "El presupuesto publicitario puede convertirse en bonos estables respaldados en CETES. Ese rendimiento se libera en airdrops y campañas.",
-    span: "xl:col-span-7",
-  },
 ];
 
 const origin = [
@@ -360,16 +355,16 @@ export default function PresentacionPage() {
           <SectionIntro
             index="07"
             kicker="Finanzas"
-            title="El gasto en publicidad puede dejar de evaporarse."
+            title="Cobrar sin la fila del banco."
           >
             <p>
-              Finanzas abiertas, sin la fila del banco: enviar, cobrar y
-              apartar presupuesto con contratos y comisiones mínimas. En el
+              Finanzas abiertas, sin la fila del banco: enviar y
+              cobrar con contratos y comisiones mínimas. En el
               local se vive como Tonki Pay.
             </p>
           </SectionIntro>
 
-          <div className="mt-12 grid gap-6 lg:grid-cols-2">
+          <div className="mt-12 grid gap-6">
             <article className="rounded-[1.5rem] border border-tonki-border bg-tonki-canvas p-6 sm:p-8">
               <p className="text-xs font-bold tracking-[0.22em] text-tonki-cta uppercase">
                 01 · Tonki Pay
@@ -386,24 +381,6 @@ export default function PresentacionPage() {
                 <li>
                   En camino: conexión directa con SPEI y CoDi para pagos
                   instantáneos en México.
-                </li>
-              </ul>
-            </article>
-            <article className="rounded-[1.5rem] bg-tonki-chrome p-6 text-tonki-chrome-text sm:p-8">
-              <p className="text-xs font-bold tracking-[0.22em] text-tonki-accent uppercase">
-                02 · Etherfuse
-              </p>
-              <h3 className="mt-3 text-2xl font-bold tracking-tight">
-                El presupuesto de ads, respaldado en CETES.
-              </h3>
-              <ul className="mt-5 space-y-4 text-base leading-relaxed text-tonki-chrome-text-secondary">
-                <li>
-                  Hoy ese dinero se consume en vistas. Con Etherfuse entra como
-                  peso y sale como bono estable: el anuncio también ahorra.
-                </li>
-                <li>
-                  El comercio decide cuándo congelar o soltar esos fondos para
-                  campañas, airdrops de lealtad o un lugar prioritario en la red.
                 </li>
               </ul>
             </article>

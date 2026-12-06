@@ -37,14 +37,26 @@ export function UserProfileModal({
   preview: ProfilePreview | null;
   onClose: () => void;
 }) {
-  const [profile, setProfile] = useState<PublicUserProfile | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // El resultado queda ligado al usuario pedido; al cambiar de usuario se
+  // descarta solo, sin reiniciar estado dentro del efecto.
+  const [loaded, setLoaded] = useState<{
+    userId: ProfilePreview["userId"];
+    profile: PublicUserProfile | null;
+    error: string | null;
+  } | null>(null);
+  const current =
+    preview && loaded && loaded.userId === preview.userId ? loaded : null;
+  const profile = current?.profile ?? null;
+  const error = current?.error ?? null;
 
   useEffect(() => {
     if (!preview) return;
     let cancelled = false;
-    setProfile(null);
-    setError(null);
+    const userId = preview.userId;
+    const setProfile = (value: PublicUserProfile) =>
+      setLoaded({ userId, profile: value, error: null });
+    const setError = (message: string) =>
+      setLoaded({ userId, profile: null, error: message });
     void (async () => {
       try {
         const res = await fetch(`/api/users/${preview.userId}`);

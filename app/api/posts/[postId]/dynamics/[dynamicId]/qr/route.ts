@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import prisma from "src/lib/db";
 import { apiError, apiSuccess } from "src/lib/api/response";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { getPublicAppOrigin } from "src/lib/auth/publicAppOrigin";
 import { renderChargeQrDataUrl } from "src/lib/charges/chargeQr";
 import { dynamicClaimUrl } from "src/lib/posts/dynamicRequests";
@@ -17,7 +17,7 @@ export async function GET(
   context: { params: Promise<{ postId: string; dynamicId: string }> }
 ) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const params = paramsSchema.safeParse(await context.params);

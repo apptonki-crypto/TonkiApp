@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 
 import prisma from "src/lib/db";
 import { apiError, apiSuccess } from "src/lib/api/response";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import {
   normalizeAirdropAssetCode,
   normalizeAirdropAudience,
@@ -33,7 +33,7 @@ function serializeConfig(config: {
     periodicity_months: config.periodicity_months,
     max_users: config.max_users,
     criteria: normalizeAirdropCriteria(config.criteria),
-    audience: normalizeAirdropAudience(config.audience),
+    audience: normalizeAirdropAudience(),
   };
 }
 
@@ -50,7 +50,7 @@ const CONFIG_SELECT = {
 
 export async function GET() {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const config = await prisma.airdropConfig.findFirst({
@@ -69,7 +69,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     let json: unknown;

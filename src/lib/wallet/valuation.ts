@@ -1,16 +1,13 @@
 import { Prisma } from "src/generated/prisma/client";
 
 import type { SettlementAsset } from "src/lib/charges/settlement/config";
-import { readMxnPerAsset } from "src/lib/charges/settlement/rate";
+import {
+  hasPinnedRates,
+  pinnedMxnPerAsset,
+  readMxnPerAsset,
+} from "src/lib/charges/settlement/rate";
 import type { RawBalance } from "src/lib/wallet/horizon";
 import type { WalletBalance } from "src/lib/wallet/types";
-
-function isSettlementAsset(balance: RawBalance, settlement: SettlementAsset): boolean {
-  if (settlement.type === "native") return balance.asset_issuer === null;
-  return (
-    balance.asset_code === settlement.code && balance.asset_issuer === settlement.issuer
-  );
-}
 
 function asSettlementAsset(balance: RawBalance): SettlementAsset {
   if (balance.asset_issuer === null) return { type: "native" };
@@ -22,16 +19,15 @@ function asSettlementAsset(balance: RawBalance): SettlementAsset {
 }
 
 /**
- * Pesos por unidad, con la misma fuente que los cobros. `PAYMENT_MXN_PER_ASSET` fija el
- * precio solo del activo de cobro: aplicarlo a otro activo daría un valor falso.
+ * Pesos por unidad, con la misma fuente que los cobros. Con tipos de cambio fijos
+ * (testnet, demos) solo se valúan los activos que tienen uno: mezclarlos con precios
+ * reales daría un total falso.
  */
 async function mxnPerUnit(
   balance: RawBalance,
-  settlement: SettlementAsset,
   fetchImpl: typeof fetch
 ): Promise<Prisma.Decimal | null> {
-  const pinned = Boolean(process.env.PAYMENT_MXN_PER_ASSET?.trim());
-  if (pinned && !isSettlementAsset(balance, settlement)) return null;
+  if (hasPinnedRates() && !pinnedMxnPerAsset(asSettlementAsset(balance))) return null;
   try {
     return await readMxnPerAsset(asSettlementAsset(balance), fetchImpl);
   } catch {
@@ -41,12 +37,11 @@ async function mxnPerUnit(
 
 export async function valueBalances(
   balances: RawBalance[],
-  settlement: SettlementAsset,
   fetchImpl: typeof fetch = fetch
 ): Promise<{ balances: WalletBalance[]; total_mxn: string | null }> {
   const valued = await Promise.all(
     balances.map(async (balance): Promise<WalletBalance> => {
-      const rate = await mxnPerUnit(balance, settlement, fetchImpl);
+      const rate = await mxnPerUnit(balance, fetchImpl);
       if (!rate) return { ...balance, mxn_value: null };
       return {
         ...balance,

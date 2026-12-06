@@ -1,6 +1,6 @@
 import prisma from "src/lib/db";
 import { apiError, apiSuccess } from "src/lib/api/response";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import {
   archiveEndedCampaigns,
   serializeCampaignArchive,
@@ -8,7 +8,7 @@ import {
 
 export async function GET() {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     await archiveEndedCampaigns(gate.userId);

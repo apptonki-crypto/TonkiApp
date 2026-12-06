@@ -42,7 +42,7 @@ Misma barra, más Airdrop. El área de administración tiene su propia cabecera:
 | `/admin/cobrar` | Registrar la venta y sacar el QR. |
 | `/admin/presentacion` | QR de presentación del local: descargar, imprimir el cartel o generar uno nuevo. |
 | `/admin/meseros` | Invitar meseros con un enlace de un solo uso y darlos de baja. |
-| `/admin/airdrop` | Enviar un airdrop firmando con Freighter. |
+| `/admin/airdrop` | Enviar un airdrop firmando con la wallet Pollar del negocio. |
 | `/admin/airdrop/configure` | Activo y campaña. |
 | `/admin/airdrop/stats` | Cifras del envío. |
 | `/admin/airdrop/historial` | Envíos anteriores. |
@@ -76,7 +76,7 @@ Pollar Pay (un solo cobro que deposite directo en el negocio) no está disponibl
 Cliente y empresa ven siempre, en la cabecera, un contador con el saldo de su wallet en pesos. Al tocarlo se abre un panel con el saldo por activo (XLM, USDC y cualquier otro que tenga la cuenta), la dirección para copiar, el enlace al explorador y el acceso a `/wallet`. La página muestra lo mismo más los movimientos: pagos enviados y recibidos, cobros de Tonki (memo `tonki-`), conversiones y la activación de la cuenta. Cada movimiento abre su transacción en stellar.expert. Se cargan de 20 en 20.
 
 - Los saldos se leen de Horizon en la red de Pollar (`NEXT_PUBLIC_POLLAR_NETWORK`). Tonki no guarda saldos.
-- El valor en pesos usa el mismo tipo de cambio que los cobros. Si `PAYMENT_MXN_PER_ASSET` fija el precio, solo se aplica al activo de cobro; los demás salen sin valor en pesos.
+- El valor en pesos usa el mismo tipo de cambio que los cobros. Si hay tipos de cambio fijos (`PAYMENT_MXN_PER_ASSET` para el activo predeterminado, `PAYMENT_MXN_PER_<CÓDIGO>` para cada uno), solo se valúan esos activos; los demás salen sin valor en pesos.
 - Una wallet sin activar (nunca ha recibido XLM) se muestra como tal, no como saldo cero.
 - Los Tonkis no son parte de la wallet.
 - El mesero no tiene contador: su vista no tiene esta cabecera.

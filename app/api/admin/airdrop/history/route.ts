@@ -1,5 +1,5 @@
 import { apiError, apiSuccess } from "src/lib/api/response";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { normalizeAirdropAssetCode } from "src/lib/airdrop/constants";
 import { parseAirdropLogPayload } from "src/lib/airdrop/logPayload";
 import prisma from "src/lib/db";
@@ -7,7 +7,7 @@ import type { AirdropHistoryLogRecord } from "src/lib/airdrop/types";
 
 export async function GET() {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const rows = await prisma.airdropLog.findMany({

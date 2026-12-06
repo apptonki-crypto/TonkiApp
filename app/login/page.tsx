@@ -146,6 +146,9 @@ function PollarLogin() {
     if (!isAuthenticated || !verified) return;
     const state = getClient().getAuthState();
     if (state.step === "authenticated" && state.verified) {
+      // Reacciona al estado de auth de Pollar (sistema externo); exchangeSession
+      // evita repetir el canje del mismo token.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       void exchangeSession(state.session.token.accessToken);
     }
   }, [exchangeSession, getClient, isAuthenticated, verified]);

@@ -6,7 +6,7 @@ export const airdropConfigBodySchema = z
       .number()
       .positive("El monto debe ser mayor que cero")
       .max(1_000_000_000, "Monto demasiado grande"),
-    asset: z.enum(["TONKI", "XLM", "USDC"]).default("TONKI"),
+    asset: z.enum(["TONKI", "XLM", "USDC"]).default("XLM"),
     scheduled_date: z
       .string()
       .trim()
@@ -15,18 +15,20 @@ export const airdropConfigBodySchema = z
       .string()
       .trim()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha final inválida"),
+    /** 0 = una sola vez; 1-12 = se repite cada N meses. */
     periodicity_months: z.coerce
       .number()
       .int()
-      .min(1, "Mínimo 1 mes")
-      .max(12, "Máximo 12 meses"),
+      .min(0, "Periodicidad inválida")
+      .max(12, "Máximo 12 meses")
+      .default(0),
     max_users: z.coerce
       .number()
       .int()
       .min(1, "Mínimo 1 usuario")
       .max(10_000, "Demasiados usuarios"),
     criteria: z.enum(["tonkis", "visits", "spent"]).default("tonkis"),
-    audience: z.enum(["all", "hive"]).default("all"),
+    audience: z.literal("hive").default("hive").catch("hive"),
   })
   .refine(
     (data) =>

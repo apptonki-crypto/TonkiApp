@@ -106,3 +106,42 @@ export async function verifyPaymentOnChain(
   if (paid.lt(expected.minAmount)) return { ok: false, reason: "underpaid" };
   return { ok: true, paid };
 }
+
+export type DestinationCheck = "ok" | "missing" | "no_trustline" | "unavailable";
+
+type HorizonAccount = {
+  balances?: { asset_type?: string; asset_code?: string; asset_issuer?: string }[];
+};
+
+/**
+ * Revisa en Horizon que la wallet destino exista y, si el activo no es XLM, que tenga
+ * su línea de confianza. Sin esto el pago falla en la red (`op_no_destination` /
+ * `op_no_trust`) y Pollar solo devuelve `txFeeBumpInnerFailed`.
+ * Si Horizon no responde devuelve `unavailable`: quien llama decide si bloquea.
+ */
+export async function checkDestinationAccount(
+  horizonUrl: string,
+  account: string,
+  asset: SettlementAsset,
+  fetchImpl: typeof fetch = fetch
+): Promise<DestinationCheck> {
+  let res: { status: number; body: HorizonAccount | null };
+  try {
+    res = await getJson<HorizonAccount>(
+      fetchImpl,
+      `${horizonUrl}/accounts/${encodeURIComponent(account)}`
+    );
+  } catch {
+    return "unavailable";
+  }
+  if (res.status === 404) return "missing";
+  if (!res.body) return "unavailable";
+  if (asset.type === "native") return "ok";
+  const trusted = (res.body.balances ?? []).some(
+    (b) =>
+      b.asset_type !== "native" &&
+      b.asset_code === asset.code &&
+      b.asset_issuer === asset.issuer
+  );
+  return trusted ? "ok" : "no_trustline";
+}

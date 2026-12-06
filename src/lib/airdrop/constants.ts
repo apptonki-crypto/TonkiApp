@@ -18,7 +18,7 @@ export const AIRDROP_APP_FEE_RATIO = 0.01;
 /** Supported payout assets (dropdown order). */
 export const AIRDROP_ASSET_CODES = ["TONKI", "XLM", "USDC"] as const;
 export type AirdropAssetCode = (typeof AIRDROP_ASSET_CODES)[number];
-export const AIRDROP_DEFAULT_ASSET: AirdropAssetCode = "TONKI";
+export const AIRDROP_DEFAULT_ASSET: AirdropAssetCode = "XLM";
 
 export function normalizeAirdropAssetCode(value: unknown): AirdropAssetCode {
   if (value === "TONKI" || value === "XLM" || value === "USDC") return value;
@@ -86,14 +86,14 @@ export function normalizeAirdropCriteria(value: unknown): AirdropCriteria {
   return value === "visits" || value === "spent" ? value : "tonkis";
 }
 
-/** `all` = cualquier cliente con Tonkis; `hive` = solo quien ya tiene el negocio en su colmena. */
-export const AIRDROP_AUDIENCES = ["all", "hive"] as const;
+/** Solo participa quien ya desbloqueó el negocio en su colmena (y tiene wallet). */
+export const AIRDROP_AUDIENCES = ["hive"] as const;
 export type AirdropAudience = (typeof AIRDROP_AUDIENCES)[number];
 export const AIRDROP_AUDIENCE_LABELS: Record<AirdropAudience, string> = {
-  all: "Todos los clientes con Tonkis",
-  hive: "Solo quienes tienen mi negocio en su colmena",
+  hive: "Clientes con mi negocio en su colmena",
 };
 
-export function normalizeAirdropAudience(value: unknown): AirdropAudience {
-  return value === "hive" ? "hive" : "all";
+/** Antes existía `all`; cualquier valor guardado se trata como colmena. */
+export function normalizeAirdropAudience(): AirdropAudience {
+  return "hive";
 }

@@ -1,6 +1,7 @@
 import prisma from "src/lib/db";
 import { apiError } from "src/lib/api/response";
 import { getSessionUserId } from "src/lib/auth/session";
+import { hasActiveMembership } from "src/lib/membership/status";
 import { STAFF_STATUS_ACTIVE } from "src/lib/staff/constants";
 
 /**
@@ -50,6 +51,13 @@ export async function requireActiveStaffSession() {
     return {
       ok: false as const,
       response: apiError("El negocio no está activo.", 403),
+    };
+  }
+
+  if (!(await hasActiveMembership(membership.admin_id))) {
+    return {
+      ok: false as const,
+      response: apiError("El negocio no tiene membresía activa.", 402),
     };
   }
 

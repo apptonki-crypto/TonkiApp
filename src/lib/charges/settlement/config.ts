@@ -47,13 +47,59 @@ export function parseSettlementAsset(raw: string | undefined): SettlementAsset {
   };
 }
 
-export function readSettlementAsset(): SettlementAsset {
-  return parseSettlementAsset(process.env.PAYMENT_ASSET);
-}
-
 export function settlementAssetCode(asset: SettlementAsset): string {
   return asset.type === "native" ? "XLM" : asset.code;
 }
+
+/**
+ * Activos con los que se puede pagar. `PAYMENT_ASSETS` es una lista separada por comas
+ * (`native,USDC:ISSUER`); el primero es el predeterminado. Sin ella, `PAYMENT_ASSET`.
+ * Cada código aparece una sola vez: el cliente elige por código.
+ */
+export function readSettlementAssets(env: NodeJS.ProcessEnv = process.env): SettlementAsset[] {
+  const list = env.PAYMENT_ASSETS?.trim();
+  const raw = list ? list.split(",").map((s) => s.trim()).filter(Boolean) : [env.PAYMENT_ASSET];
+  const assets: SettlementAsset[] = [];
+  for (const item of raw) {
+    const asset = parseSettlementAsset(item);
+    const code = settlementAssetCode(asset).toUpperCase();
+    if (assets.some((a) => settlementAssetCode(a).toUpperCase() === code)) {
+      throw new Error(`PAYMENT_ASSETS repite el código ${code}`);
+    }
+    assets.push(asset);
+  }
+  return assets.length ? assets : [{ type: "native" }];
+}
+
+/** Activo predeterminado (el primero de la lista). */
+export function readSettlementAsset(env: NodeJS.ProcessEnv = process.env): SettlementAsset {
+  return readSettlementAssets(env)[0];
+}
+
+export function readSettlementAssetCodes(env: NodeJS.ProcessEnv = process.env): string[] {
+  return readSettlementAssets(env).map(settlementAssetCode);
+}
+
+/**
+ * Activo que pidió el pagador por código (`XLM`, `USDC`). Sin código, el predeterminado.
+ * `null` si el código no está habilitado.
+ */
+export function pickSettlementAsset(
+  code: string | null | undefined,
+  env: NodeJS.ProcessEnv = process.env
+): SettlementAsset | null {
+  const assets = readSettlementAssets(env);
+  const wanted = code?.trim().toUpperCase();
+  if (!wanted) return assets[0];
+  return assets.find((a) => settlementAssetCode(a).toUpperCase() === wanted) ?? null;
+}
+
+export function sameSettlementAsset(a: SettlementAsset, b: SettlementAsset): boolean {
+  if (a.type === "native" || b.type === "native") return a.type === b.type;
+  return a.code === b.code && a.issuer === b.issuer;
+}
+
+export const PAY_ASSET_UNAVAILABLE = "Ese medio de pago no está disponible.";
 
 export function readSettlementNetwork(): PollarNetwork {
   return readPollarNetwork();

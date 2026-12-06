@@ -1,6 +1,8 @@
 import { Prisma } from "src/generated/prisma/client";
 
 import {
+  readSettlementAsset,
+  sameSettlementAsset,
   settlementAssetCode,
   type SettlementAsset,
 } from "src/lib/charges/settlement/config";
@@ -22,15 +24,39 @@ export class RateUnavailableError extends Error {
 }
 
 /**
+ * Tipo de cambio fijo de un activo, o `null` si sale de CoinGecko.
+ * `PAYMENT_MXN_PER_<CÓDIGO>` (p. ej. `PAYMENT_MXN_PER_USDC`) fija ese activo;
+ * `PAYMENT_MXN_PER_ASSET` fija solo el activo predeterminado.
+ */
+export function pinnedMxnPerAsset(
+  asset: SettlementAsset,
+  env: NodeJS.ProcessEnv = process.env
+): string | null {
+  const code = settlementAssetCode(asset).toUpperCase();
+  const own = env[`PAYMENT_MXN_PER_${code}`]?.trim();
+  if (own) return own;
+  const legacy = env.PAYMENT_MXN_PER_ASSET?.trim();
+  if (legacy && sameSettlementAsset(asset, readSettlementAsset(env))) return legacy;
+  return null;
+}
+
+/** Hay algún tipo de cambio fijo (testnet o demos). */
+export function hasPinnedRates(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Object.entries(env).some(
+    ([key, value]) => key.startsWith("PAYMENT_MXN_PER_") && Boolean(value?.trim())
+  );
+}
+
+/**
  * Pesos per 1 unit of the settlement asset.
- * `PAYMENT_MXN_PER_ASSET` pins the rate (testnet, demos). Otherwise CoinGecko.
+ * A pinned rate (`pinnedMxnPerAsset`) wins (testnet, demos). Otherwise CoinGecko.
  */
 export async function readMxnPerAsset(
   asset: SettlementAsset,
   fetchImpl: typeof fetch = fetch,
   now = Date.now()
 ): Promise<Prisma.Decimal> {
-  const pinned = process.env.PAYMENT_MXN_PER_ASSET?.trim();
+  const pinned = pinnedMxnPerAsset(asset);
   if (pinned) {
     const value = new Prisma.Decimal(pinned);
     if (value.lte(0)) throw new RateUnavailableError();

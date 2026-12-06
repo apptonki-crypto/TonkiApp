@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 
 import { logAndRespondAuthInfrastructureError } from "src/lib/api/authRouteCatch";
-import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
+import { requireActiveMemberAdminSession } from "src/lib/api/requireActiveAdmin";
 import { apiError } from "src/lib/api/response";
 import { readCrmAnalyticsOptions } from "src/lib/crm/analytics";
 import { loadCrmExportCsv } from "src/lib/crm/loadCrmOverview";
 
 export async function GET(req: Request) {
   try {
-    const gate = await requireActiveAdminSession();
+    const gate = await requireActiveMemberAdminSession();
     if (!gate.ok) return gate.response;
 
     const parsed = readCrmAnalyticsOptions(new URL(req.url).searchParams);

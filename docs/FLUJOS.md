@@ -125,11 +125,12 @@ Si el código ya venció pero el pago sí se confirmó, esa misma persona todav�
 ## Airdrop
 
 1. En la barra inferior, Airdrop (solo empresa).
-2. Configurar el activo y la campaña en Configurar.
-3. Con Freighter, preparar y firmar el envío.
-4. Stats e Historial muestran lo ya enviado.
+2. Configurar el monto, el activo (TONKI, XLM o USDC), el máximo de clientes y el criterio (Tonkis, visitas o consumo) en Configurar.
+3. Preparar: el servidor elige a los clientes con el negocio en su colmena y con wallet, reparte el 98 % según el criterio (1 % es comisión de la app y 1 % reserva de red) y revisa que cada wallet tenga trustline del activo.
+4. Firmar con la wallet Pollar del negocio. Los fondos salen de esa wallet.
+5. El servidor comprueba el hash en Horizon y guarda el envío. Stats e Historial muestran lo ya enviado.
 
-Este camino usa Freighter, no la wallet de Pollar del cobro.
+El negocio necesita saldo del activo elegido y sus clientes, la trustline. No depende de Etherfuse.
 
 ## Cuenta
 

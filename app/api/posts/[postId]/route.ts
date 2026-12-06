@@ -1,3 +1,5 @@
+import { MEMBERSHIP_REQUIRED_MESSAGE } from "src/lib/membership/config";
+import { hasActiveMembership } from "src/lib/membership/status";
 import { rm, unlink } from "fs/promises";
 import path from "path";
 
@@ -332,6 +334,12 @@ export async function PATCH(
       );
       if (!interpreted.ok) {
         return apiError(interpreted.error, interpreted.status);
+      }
+      if (
+        interpreted.patch.upserts.length > 0 &&
+        !(await hasActiveMembership(userId))
+      ) {
+        return apiError(MEMBERSHIP_REQUIRED_MESSAGE, 402);
       }
       dynamicPatch = interpreted.patch;
       dynamicsChange = interpreted.ops.length > 0;

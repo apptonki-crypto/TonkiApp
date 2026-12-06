@@ -16,7 +16,7 @@ describe("valueBalances", () => {
   it("con precio fijo solo valúa el activo de cobro", async () => {
     vi.stubEnv("PAYMENT_MXN_PER_ASSET", "4");
     const fetchImpl = vi.fn();
-    const result = await valueBalances([xlm, usdc], { type: "native" }, fetchImpl);
+    const result = await valueBalances([xlm, usdc], fetchImpl);
 
     expect(result.balances[0].mxn_value).toBe("40.00");
     expect(result.balances[1].mxn_value).toBeNull();
@@ -26,7 +26,7 @@ describe("valueBalances", () => {
 
   it("sin tipo de cambio para ningún activo no inventa un total", async () => {
     vi.stubEnv("PAYMENT_MXN_PER_ASSET", "");
-    const result = await valueBalances([odd], { type: "native" }, vi.fn());
+    const result = await valueBalances([odd], vi.fn());
     expect(result).toEqual({
       balances: [{ ...odd, mxn_value: null }],
       total_mxn: null,

@@ -2,7 +2,6 @@
 
 import {
   useCallback,
-  useEffect,
   useState,
   type ImgHTMLAttributes,
 } from "react";
@@ -30,22 +29,20 @@ export function FallbackImage({
   fallbackClassName = TONKI_IMAGE_FALLBACK_CLASS,
   ...props
 }: FallbackImageProps) {
-  const [usingFallback, setUsingFallback] = useState(() => !src);
-
-  useEffect(() => {
-    setUsingFallback(!src);
-  }, [src]);
+  // Guarda qué src falló; si cambia el src, se vuelve a intentar sin efecto.
+  const [failedSrc, setFailedSrc] = useState<typeof src | null>(null);
+  const usingFallback = !src || failedSrc === src;
 
   const resolvedSrc = usingFallback || !src ? fallbackSrc : String(src);
 
   const handleError = useCallback(
     (event: React.SyntheticEvent<HTMLImageElement>) => {
       if (!usingFallback) {
-        setUsingFallback(true);
+        setFailedSrc(src);
       }
       onError?.(event);
     },
-    [onError, usingFallback]
+    [onError, usingFallback, src]
   );
 
   return (
