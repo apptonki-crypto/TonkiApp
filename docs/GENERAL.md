@@ -26,6 +26,7 @@ Barra inferior: Feed, Recompensas, Lugares, Cuenta.
 | `/rewards` | Saldo disponible, tablas de líderes y de consumos, catálogo y canje de premios. |
 | `/negocios` | Panal. Los lugares ya visitados (cobro acreditado o QR de presentación escaneado) quedan en el centro, unidos si son vecinos. Una visita nueva entra con animación. |
 | `/account` | Foto, datos, wallet y los Tonkis recientes. |
+| `/wallet` | Saldo total en pesos, saldo por activo, dirección y movimientos de la wallet Stellar. |
 
 La ficha de un lugar muestra logo, portada, categoría, abierto o cerrado según la hora del visitante, cashback, descripción, teléfono, mapa, sitio, horario y hasta 8 fotos.
 
@@ -69,6 +70,16 @@ El ticket sigue en pesos. El premio sigue siendo de Tonki. El pago es una transf
 3. Tonki lee la transacción en Horizon y solo entonces acredita.
 
 Pollar Pay (un solo cobro que deposite directo en el negocio) no está disponible. El detalle está en [`COBROS_POLLAR_TECNICO.md`](./COBROS_POLLAR_TECNICO.md).
+
+## Wallet
+
+Cliente y empresa ven siempre, en la cabecera, un contador con el saldo de su wallet en pesos. Al tocarlo se abre un panel con el saldo por activo (XLM, USDC y cualquier otro que tenga la cuenta), la dirección para copiar, el enlace al explorador y el acceso a `/wallet`. La página muestra lo mismo más los movimientos: pagos enviados y recibidos, cobros de Tonki (memo `tonki-`), conversiones y la activación de la cuenta. Cada movimiento abre su transacción en stellar.expert. Se cargan de 20 en 20.
+
+- Los saldos se leen de Horizon en la red de Pollar (`NEXT_PUBLIC_POLLAR_NETWORK`). Tonki no guarda saldos.
+- El valor en pesos usa el mismo tipo de cambio que los cobros. Si `PAYMENT_MXN_PER_ASSET` fija el precio, solo se aplica al activo de cobro; los demás salen sin valor en pesos.
+- Una wallet sin activar (nunca ha recibido XLM) se muestra como tal, no como saldo cero.
+- Los Tonkis no son parte de la wallet.
+- El mesero no tiene contador: su vista no tiene esta cabecera.
 
 ## Dinámicas de una publicación
 

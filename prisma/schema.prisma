@@ -414,6 +414,10 @@ model AirdropConfig {
   scheduled_end_date  DateTime?
   periodicity_months  Int
   max_users           Int
+  /// tonkis | visits | spent: con qué se reparte el fondo entre los elegibles.
+  criteria            String    @default("tonkis") @db.VarChar(10)
+  /// all | hive: hive = solo clientes que ya tienen este negocio en su colmena.
+  audience            String    @default("all") @db.VarChar(10)
   created_at          DateTime  @default(now())
   updated_at          DateTime  @updatedAt
 

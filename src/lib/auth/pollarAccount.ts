@@ -57,7 +57,8 @@ async function loadLinkedUser(
 
 export async function findOrCreateUserFromPollar(
   identity: VerifiedPollarIdentity,
-  db: AccountDb = prisma
+  db: AccountDb = prisma,
+  options?: { initialType?: "admin" | "user" }
 ): Promise<{ user: User; isNew: boolean }> {
   const email = normalizeEmail(identity.email);
   const wallet = identity.walletAddress;
@@ -147,7 +148,7 @@ export async function findOrCreateUserFromPollar(
           name: displayName,
           email,
           wallet_address: wallet,
-          type: "user",
+          type: options?.initialType ?? "user",
           status: "active",
         },
       });

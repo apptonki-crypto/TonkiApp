@@ -150,6 +150,28 @@ describe("findOrCreateUserFromPollar", () => {
     expect(result).toEqual({ user: created, isNew: true });
   });
 
+  it("creates an admin account when initialType is 'admin'", async () => {
+    const created = user({ type: "admin", email: "admin@tonki.io", wallet_address: wallet });
+    prismaMock.authIdentity.findUnique.mockResolvedValue(null);
+    prismaMock.user.findMany.mockResolvedValue([]);
+    const userCreate = vi.fn().mockResolvedValue(created);
+    prismaMock.$transaction.mockImplementation(async (fn) =>
+      fn({
+        user: { create: userCreate },
+        authIdentity: { create: vi.fn().mockResolvedValue({}) },
+      })
+    );
+
+    const result = await findOrCreateUserFromPollar(identity, undefined, {
+      initialType: "admin",
+    });
+
+    expect(result).toEqual({ user: created, isNew: true });
+    expect(userCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ type: "admin" }) })
+    );
+  });
+
   it("returns the raced link when identity creation conflicts", async () => {
     const existing = user();
     prismaMock.authIdentity.findUnique

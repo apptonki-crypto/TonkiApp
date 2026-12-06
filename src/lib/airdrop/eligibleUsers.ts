@@ -10,7 +10,13 @@ export type AirdropEligibleInput = {
   name: string;
   wallet_address: string | null;
   tonkis: number;
+  visits?: number;
+  spent?: number;
+  /** Peso del reparto según el criterio; si falta, los Tonkis. */
+  score?: number;
 };
+
+const weightOf = (row: { tonkis: number; score?: number }) => row.score ?? row.tonkis;
 
 export type AirdropDistributionRow = AirdropUserRow & {
   amount: number;
@@ -35,15 +41,18 @@ export function roundXlm(value: number): number {
 export function applyAirdropSharePercents(
   users: AirdropEligibleInput[]
 ): AirdropUserRow[] {
-  const sumTonkis = users.reduce((sum, row) => sum + row.tonkis, 0);
+  const sumTonkis = users.reduce((sum, row) => sum + weightOf(row), 0);
 
   return users.map((row) => {
-    const shareOfPool = sumTonkis > 0 ? row.tonkis / sumTonkis : 0;
+    const shareOfPool = sumTonkis > 0 ? weightOf(row) / sumTonkis : 0;
     return {
       user_id: row.user_id,
       name: row.name,
       wallet_address: row.wallet_address,
       tonkis: row.tonkis,
+      visits: row.visits,
+      spent: row.spent,
+      score: row.score,
       fund_percent: roundXlm(shareOfPool * AIRDROP_USER_POOL_RATIO * 100),
     };
   });
@@ -64,10 +73,10 @@ export function computeAirdropDistributions(
   };
 
   const payable = users.filter((u) => Boolean(u.wallet_address?.trim()));
-  const sumTonkis = payable.reduce((sum, row) => sum + row.tonkis, 0);
+  const sumTonkis = payable.reduce((sum, row) => sum + weightOf(row), 0);
 
   const distributions: AirdropDistributionRow[] = payable.map((row) => {
-    const shareOfPool = sumTonkis > 0 ? row.tonkis / sumTonkis : 0;
+    const shareOfPool = sumTonkis > 0 ? weightOf(row) / sumTonkis : 0;
     return {
       ...row,
       wallet_address: row.wallet_address!.trim(),

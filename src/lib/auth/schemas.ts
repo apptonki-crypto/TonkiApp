@@ -3,6 +3,7 @@ import { z } from "zod";
 export const pollarSessionSchema = z.object({
   token: z.string().trim().min(1, "token requerido").max(8192),
   from: z.string().trim().max(500).optional(),
+  account_type: z.enum(["business"]).optional(),
 });
 
 const isoDateOnly = z

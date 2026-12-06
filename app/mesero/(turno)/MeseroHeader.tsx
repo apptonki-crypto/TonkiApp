@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { usePollarLogout } from "src/components/PollarAppProvider";
@@ -9,7 +8,6 @@ import { clearTonkiSession } from "src/lib/auth/clearTonkiSession";
 const LOGO = "/Logos-Tonki-SVG/Isotipo amarillo-crema.svg";
 
 export function MeseroHeader({ establishmentName }: { establishmentName: string }) {
-  const router = useRouter();
   const logoutPollar = usePollarLogout();
   const [busy, setBusy] = useState(false);
 
@@ -18,12 +16,11 @@ export function MeseroHeader({ establishmentName }: { establishmentName: string 
     try {
       logoutPollar();
       await clearTonkiSession();
-      router.replace("/login");
-      router.refresh();
+      window.location.replace("/login");
     } catch {
       setBusy(false);
     }
-  }, [logoutPollar, router]);
+  }, [logoutPollar]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-tonki-chrome-border bg-tonki-chrome backdrop-blur-md">

@@ -72,3 +72,28 @@ export function getAirdropAssetDefinition(
       };
   }
 }
+
+/** Con qué se reparte el fondo entre los elegibles. */
+export const AIRDROP_CRITERIA = ["tonkis", "visits", "spent"] as const;
+export type AirdropCriteria = (typeof AIRDROP_CRITERIA)[number];
+export const AIRDROP_CRITERIA_LABELS: Record<AirdropCriteria, string> = {
+  tonkis: "Tonkis acumulados",
+  visits: "Visitas al negocio",
+  spent: "Consumo en pesos",
+};
+
+export function normalizeAirdropCriteria(value: unknown): AirdropCriteria {
+  return value === "visits" || value === "spent" ? value : "tonkis";
+}
+
+/** `all` = cualquier cliente con Tonkis; `hive` = solo quien ya tiene el negocio en su colmena. */
+export const AIRDROP_AUDIENCES = ["all", "hive"] as const;
+export type AirdropAudience = (typeof AIRDROP_AUDIENCES)[number];
+export const AIRDROP_AUDIENCE_LABELS: Record<AirdropAudience, string> = {
+  all: "Todos los clientes con Tonkis",
+  hive: "Solo quienes tienen mi negocio en su colmena",
+};
+
+export function normalizeAirdropAudience(value: unknown): AirdropAudience {
+  return value === "hive" ? "hive" : "all";
+}

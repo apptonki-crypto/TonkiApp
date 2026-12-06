@@ -99,7 +99,9 @@ export async function POST(req: Request) {
 
     let linked;
     try {
-      linked = await findOrCreateUserFromPollar(identity);
+      linked = await findOrCreateUserFromPollar(identity, undefined, {
+        initialType: parsed.data.account_type === "business" ? "admin" : "user",
+      });
     } catch (err) {
       if (err instanceof PollarLinkError) {
         return apiError(linkErrorMessage(err.reason), 409);

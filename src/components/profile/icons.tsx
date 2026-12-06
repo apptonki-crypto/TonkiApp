@@ -217,6 +217,30 @@ export function IconWallet(props: IconProps) {
   );
 }
 
+export function IconArrowIn(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M17 7 7 17M16 17H7V8" />
+    </Svg>
+  );
+}
+
+export function IconArrowOut(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M7 17 17 7M8 7h9v9" />
+    </Svg>
+  );
+}
+
+export function IconRefresh(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+    </Svg>
+  );
+}
+
 export function IconCalendar(props: IconProps) {
   return (
     <Svg {...props}>

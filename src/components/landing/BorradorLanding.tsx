@@ -153,7 +153,7 @@ export function BorradorLanding() {
                 </span>
                 <Arrow />
               </Link>
-              <Link href="/login" className="b-choice b-choice-dark">
+              <Link href="/login?accountType=business" className="b-choice b-choice-dark">
                 <img src="/Logos-Tonki-SVG/Isotipo amarillo-caf.svg" alt="" />
                 <span>
                   <strong>Soy negocio</strong>

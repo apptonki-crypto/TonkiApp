@@ -18,6 +18,9 @@ if (process.env.NODE_ENV === "production") {
 }
 
 const nextConfig: NextConfig = {
+  experimental: {
+    cpus: 4,
+  },
   transpilePackages: ["@pollar/react", "@pollar/core"],
   // Allow other devices on the local network to reach the dev server's
   // internal/HMR endpoints without cross-origin warnings.

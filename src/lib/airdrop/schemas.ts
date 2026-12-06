@@ -25,6 +25,8 @@ export const airdropConfigBodySchema = z
       .int()
       .min(1, "Mínimo 1 usuario")
       .max(10_000, "Demasiados usuarios"),
+    criteria: z.enum(["tonkis", "visits", "spent"]).default("tonkis"),
+    audience: z.enum(["all", "hive"]).default("all"),
   })
   .refine(
     (data) =>
@@ -38,20 +40,11 @@ export const airdropConfigBodySchema = z
 
 export type AirdropConfigFormValues = z.infer<typeof airdropConfigBodySchema>;
 
-export const airdropPrepareBodySchema = z.object({
-  source_public_key: z
+export const airdropConfirmBodySchema = z.object({
+  tx_hash: z
     .string()
     .trim()
-    .regex(/^G[A-Z2-7]{55}$/, "Public key Stellar inválida"),
-});
-
-export const airdropSendBodySchema = z.object({
-  signed_xdr: z.string().trim().min(1, "XDR firmado requerido").max(200_000),
-  source_public_key: z
-    .string()
-    .trim()
-    .regex(/^G[A-Z2-7]{55}$/, "Public key Stellar inválida")
-    .optional(),
+    .regex(/^[0-9a-fA-F]{64}$/, "Hash de transacción inválido"),
 });
 
 /** Convierte `YYYY-MM-DD` del formulario a `Date` UTC estable. */

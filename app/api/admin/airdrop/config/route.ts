@@ -5,6 +5,8 @@ import { apiError, apiSuccess } from "src/lib/api/response";
 import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
 import {
   normalizeAirdropAssetCode,
+  normalizeAirdropAudience,
+  normalizeAirdropCriteria,
   type AirdropAssetCode,
 } from "src/lib/airdrop/constants";
 import {
@@ -20,6 +22,8 @@ function serializeConfig(config: {
   scheduled_end_date: Date | null;
   periodicity_months: number;
   max_users: number;
+  criteria: string;
+  audience: string;
 }) {
   return {
     amount: config.amount,
@@ -28,6 +32,8 @@ function serializeConfig(config: {
     scheduled_end_date: config.scheduled_end_date?.toISOString() ?? null,
     periodicity_months: config.periodicity_months,
     max_users: config.max_users,
+    criteria: normalizeAirdropCriteria(config.criteria),
+    audience: normalizeAirdropAudience(config.audience),
   };
 }
 
@@ -38,6 +44,8 @@ const CONFIG_SELECT = {
   scheduled_end_date: true,
   periodicity_months: true,
   max_users: true,
+  criteria: true,
+  audience: true,
 } as const;
 
 export async function GET() {
@@ -84,6 +92,8 @@ export async function POST(req: Request) {
       scheduled_end_date,
       periodicity_months,
       max_users,
+      criteria,
+      audience,
     } = parsed.data;
     const scheduledDate = parseAirdropScheduledDate(scheduled_date);
     const scheduledEndDate = parseAirdropScheduledDateEnd(scheduled_end_date);
@@ -103,6 +113,8 @@ export async function POST(req: Request) {
             scheduled_end_date: scheduledEndDate,
             periodicity_months,
             max_users,
+            criteria,
+            audience,
           },
           select: CONFIG_SELECT,
         })
@@ -116,6 +128,8 @@ export async function POST(req: Request) {
             scheduled_end_date: scheduledEndDate,
             periodicity_months,
             max_users,
+            criteria,
+            audience,
           },
           select: CONFIG_SELECT,
         });

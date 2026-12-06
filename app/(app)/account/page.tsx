@@ -206,12 +206,11 @@ export default function AccountPage() {
     try {
       logoutPollar();
       await clearTonkiSession();
-      router.replace("/login");
-      router.refresh();
+      window.location.replace("/login");
     } catch {
       setLogoutBusy(false);
     }
-  }, [logoutPollar, router]);
+  }, [logoutPollar]);
 
   const wallet = user?.wallet_address?.trim() || null;
 

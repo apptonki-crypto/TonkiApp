@@ -58,3 +58,14 @@ describe("airdrop share math", () => {
     expect(roundXlm(totalToUsers)).toBe(98);
   });
 });
+
+describe("reparto por criterio", () => {
+  it("usa score en lugar de Tonkis cuando existe", () => {
+    const rows = applyAirdropSharePercents([
+      { user_id: "a", name: "A", wallet_address: "G1", tonkis: 100, score: 1 },
+      { user_id: "b", name: "B", wallet_address: "G2", tonkis: 1, score: 3 },
+    ]);
+    expect(rows[0].fund_percent).toBeCloseTo(24.5, 5);
+    expect(rows[1].fund_percent).toBeCloseTo(73.5, 5);
+  });
+});

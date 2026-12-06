@@ -2,7 +2,6 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -53,7 +52,6 @@ type AccountSlideOverGroupProps = {
 };
 
 export function AccountSlideOverGroup({ children }: AccountSlideOverGroupProps) {
-  const router = useRouter();
   const logoutPollar = usePollarLogout();
   const titleId = useId();
   const panelId = useId();
@@ -111,12 +109,11 @@ export function AccountSlideOverGroup({ children }: AccountSlideOverGroupProps) 
     try {
       logoutPollar();
       await clearTonkiSession();
-      router.replace("/login");
-      router.refresh();
+      window.location.replace("/login");
     } catch {
       setLogoutBusy(false);
     }
-  }, [logoutPollar, router]);
+  }, [logoutPollar]);
 
   const display =
     payload?.user != null

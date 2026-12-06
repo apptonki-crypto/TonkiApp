@@ -64,7 +64,9 @@ export function readHorizonUrl(network = readSettlementNetwork()): string {
   return (override || HORIZON_URLS[network]).replace(/\/+$/, "");
 }
 
+export const PAYMENT_MEMO_PREFIX = "tonki-";
+
 /** Text memo, 22 bytes. Stellar allows 28. Links the transfer to one charge. */
 export function createPaymentMemo(): string {
-  return `tonki-${randomBytes(8).toString("hex")}`;
+  return `${PAYMENT_MEMO_PREFIX}${randomBytes(8).toString("hex")}`;
 }

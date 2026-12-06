@@ -41,16 +41,10 @@ export type SendAirdropResult =
   | { ok: true; data: SendAirdropSuccess }
   | { ok: false; error: string; unauthorized?: true };
 
-export async function prepareAdminAirdrop(opts: {
-  sourcePublicKey: string;
-}): Promise<PrepareAirdropResult> {
+export async function prepareAdminAirdrop(): Promise<PrepareAirdropResult> {
   return fetchSessionJson("/api/admin/airdrop/prepare", {
     networkErrorMessage: "No se pudo preparar el airdrop",
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      source_public_key: opts.sourcePublicKey,
-    }),
     invalidFormatMessage: "Formato de preparación inesperado",
     parse: (body) => {
       const data = body as Partial<PrepareAirdropSuccess>;
@@ -68,35 +62,52 @@ export async function prepareAdminAirdrop(opts: {
   });
 }
 
-export async function sendAdminAirdrop(opts: {
-  signedXdr: string;
-  sourcePublicKey?: string;
-}): Promise<SendAirdropResult> {
-  return fetchSessionJson("/api/admin/airdrop/send", {
-    networkErrorMessage: "No se pudo enviar el airdrop",
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      signed_xdr: opts.signedXdr,
-      ...(opts.sourcePublicKey
-        ? { source_public_key: opts.sourcePublicKey }
-        : {}),
-    }),
-    invalidFormatMessage: "Formato de respuesta inesperado",
-    parse: (body) => {
-      const data = body as Partial<SendAirdropSuccess>;
-      if (!data.transaction_hash || !data.horizon_url) return null;
-      return {
-        message: data.message ?? "Transacción enviada con éxito",
-        log_id: data.log_id as string,
-        transaction_hash: data.transaction_hash,
-        horizon_url: data.horizon_url,
-        source_public_key: data.source_public_key as string,
-        total_amount: data.total_amount as number,
-        users_involved: data.users_involved as number,
-        fees: data.fees as SendAirdropSuccess["fees"],
-        asset: data.asset as AirdropAssetCode,
-      };
-    },
-  });
+export type ConfirmAirdropResult =
+  | { ok: true; data: SendAirdropSuccess }
+  | { ok: false; error: string; unauthorized?: true };
+
+/** Registra en el servidor el hash que Pollar ya envió. Reintenta mientras Horizon lo indexa. */
+export async function confirmAdminAirdrop(
+  txHash: string
+): Promise<ConfirmAirdropResult> {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const response = await fetch("/api/admin/airdrop/send", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tx_hash: txHash }),
+    }).catch(() => null);
+    if (!response) return { ok: false, error: "No se pudo contactar al servidor" };
+    const body = (await response.json().catch(() => null)) as
+      | (Partial<SendAirdropSuccess> & { success?: boolean; retry?: boolean; error?: string })
+      | null;
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, error: body?.error ?? "Sesión no válida", unauthorized: true };
+    }
+    if (response.status === 202 && body?.retry) {
+      await new Promise((r) => setTimeout(r, 2000));
+      continue;
+    }
+    if (!response.ok || !body?.success || !body.transaction_hash || !body.horizon_url) {
+      return { ok: false, error: body?.error ?? "No se pudo registrar el airdrop" };
+    }
+    return {
+      ok: true,
+      data: {
+        message: body.message ?? "Airdrop enviado con éxito",
+        log_id: body.log_id as string,
+        transaction_hash: body.transaction_hash,
+        horizon_url: body.horizon_url,
+        source_public_key: body.source_public_key as string,
+        total_amount: body.total_amount as number,
+        users_involved: body.users_involved as number,
+        fees: body.fees as SendAirdropSuccess["fees"],
+        asset: body.asset as AirdropAssetCode,
+      },
+    };
+  }
+  return {
+    ok: false,
+    error: "La transacción se envió pero la red aún no la confirma. Revisa el historial en unos minutos.",
+  };
 }

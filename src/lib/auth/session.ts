@@ -11,6 +11,13 @@ export const SESSION_JWT_AUD = "tonki-session";
 
 const MAX_AGE_SEC = 60 * 60 * 24 * 7;
 
+/**
+ * Las sesiones de clientes emitidas antes de este instante (segundos Unix, 2026-12-06) ya no
+ * valen: todos vuelven a entrar con Pollar. Al hacerlo se vinculan por correo o wallet a su
+ * cuenta anterior, así conservan sus Tonkis. Negocios y meseros no se ven afectados.
+ */
+export const CUSTOMER_SESSION_VALID_FROM_SEC = 1796579459;
+
 function getSecretKey(): Uint8Array | null {
   const secret = process.env.AUTH_SECRET?.trim();
   if (!secret || secret.length < 32) return null;
@@ -38,6 +45,12 @@ async function decodeToken(token: string): Promise<SessionClaims | null> {
         ? (payload.role as UserRole)
         : null;
     if (!userId || !role) return null;
+    if (
+      role === "user" &&
+      (typeof payload.iat !== "number" || payload.iat < CUSTOMER_SESSION_VALID_FROM_SEC)
+    ) {
+      return null;
+    }
     return { userId, role };
   } catch {
     return null;

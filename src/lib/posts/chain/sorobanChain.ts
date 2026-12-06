@@ -1,6 +1,5 @@
 import {
   Address,
-  BASE_FEE,
   Contract,
   Keypair,
   Operation,
@@ -38,6 +37,9 @@ import {
   type ChainTx,
   type DynamicChain,
 } from "src/lib/posts/chain/types";
+
+/** Tarifa de inclusión ofrecida (stroops). La mínima (100) se cae en mainnet con congestión. 100000 = 0.01 XLM máx. */
+const TX_INCLUSION_FEE = "100000";
 
 const POLL_ATTEMPTS = 30;
 const MAX_SEND_RETRIES = 3;
@@ -219,7 +221,7 @@ export class SorobanDynamicChain implements DynamicChain {
 
   async readState(contractId: string) {
     const tx = new TransactionBuilder(await this.freshAccount(), {
-      fee: BASE_FEE,
+      fee: TX_INCLUSION_FEE,
       networkPassphrase: this.config.networkPassphrase,
     })
       .addOperation(new Contract(contractId).call("get_state"))
@@ -331,7 +333,7 @@ export class SorobanDynamicChain implements DynamicChain {
 
   private async submitOnce(operation: xdr.Operation): Promise<SubmittedTx> {
     const built = new TransactionBuilder(await this.freshAccount(), {
-      fee: BASE_FEE,
+      fee: TX_INCLUSION_FEE,
       networkPassphrase: this.config.networkPassphrase,
     })
       .addOperation(operation)

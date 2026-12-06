@@ -3,7 +3,6 @@ import {
   Horizon,
   Networks,
   Operation,
-  Transaction,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
 import { randomUUID } from "crypto";
@@ -11,7 +10,6 @@ import { randomUUID } from "crypto";
 import prisma from "src/lib/db";
 import {
   AIRDROP_APP_FEE_PUBLIC_KEY,
-  AIRDROP_EMISOR_PUBLIC_KEY,
   getAirdropAssetDefinition,
   type AirdropAssetCode,
 } from "src/lib/airdrop/constants";
@@ -86,29 +84,6 @@ function truncateError(message: string, max = 255): string {
   return `${message.slice(0, max - 1)}…`;
 }
 
-/** Keep log payload small/serializable (omit bulky XDR blobs). */
-function compactHorizonPayload(horizon: unknown): unknown {
-  if (!horizon || typeof horizon !== "object") return horizon;
-  const h = horizon as Record<string, unknown>;
-  const extras =
-    h.extras && typeof h.extras === "object"
-      ? (h.extras as Record<string, unknown>)
-      : null;
-  return {
-    hash: typeof h.hash === "string" ? h.hash : null,
-    successful: typeof h.successful === "boolean" ? h.successful : null,
-    ledger: typeof h.ledger === "number" ? h.ledger : null,
-    title: typeof h.title === "string" ? h.title : null,
-    status: typeof h.status === "number" ? h.status : null,
-    detail: typeof h.detail === "string" ? h.detail : null,
-    result_codes: extras?.result_codes ?? h.result_codes ?? null,
-  };
-}
-
-function txHashHex(transaction: Transaction): string {
-  return Buffer.from(transaction.hash()).toString("hex");
-}
-
 /** Prefer Horizon extras (result codes) over the generic title. */
 export function formatHorizonError(err: unknown): {
   message: string;
@@ -139,7 +114,7 @@ export function formatHorizonError(err: unknown): {
 
     const hasNoTrust = resultCodes?.operations?.includes("op_no_trust");
     const noTrustHint = hasNoTrust
-      ? "Una o más wallets destino no tienen trustline del activo (TONKI/USDC). Deben agregar el activo en Freighter antes de recibir."
+      ? "Una o más wallets destino no tienen trustline del activo (TONKI/USDC). Deben agregar el activo a su wallet antes de recibir."
       : null;
 
     const parts = [
@@ -244,8 +219,8 @@ async function findMissingAssetTrustlines(params: {
 }
 
 /**
- * Builds an unsigned payment transaction for Freighter to sign.
- * Source account must be the configured emitter wallet.
+ * Builds an unsigned payment transaction for the business's Pollar wallet to sign.
+ * The source is the business's own wallet (`User.wallet_address`).
  */
 export async function prepareAirdropTransaction(params: {
   sourcePublicKey: string;
@@ -254,11 +229,11 @@ export async function prepareAirdropTransaction(params: {
   asset: AirdropAssetCode;
 }): Promise<PrepareAirdropResult> {
   const sourcePublicKey = params.sourcePublicKey.trim();
-  if (sourcePublicKey !== AIRDROP_EMISOR_PUBLIC_KEY) {
+  if (!/^G[A-Z2-7]{55}$/.test(sourcePublicKey)) {
     return {
       ok: false,
       error:
-        "Freighter debe usar la wallet emisora del airdrop. Cambia de cuenta en Freighter.",
+        "Tu cuenta no tiene una wallet de Stellar válida. Inicia sesión con Pollar para tener una.",
     };
   }
 
@@ -310,7 +285,7 @@ export async function prepareAirdropTransaction(params: {
       const assetCode = params.asset;
       return {
         ok: false,
-        error: `No se puede enviar ${assetCode}: estas wallets no tienen trustline del activo (deben agregarlo en Freighter antes de recibir): ${missingTrust.join("; ")}`,
+        error: `No se puede enviar ${assetCode}: estas wallets no tienen trustline del activo (deben agregarlo a su wallet antes de recibir): ${missingTrust.join("; ")}`,
       };
     }
 
@@ -375,21 +350,23 @@ export async function prepareAirdropTransaction(params: {
 }
 
 /**
- * Submits a Freighter-signed transaction and writes AirdropLog.
+ * Confirms an airdrop that the business already signed and submitted with Pollar.
+ * The client only reports the hash; everything is verified on Horizon: the tx exists,
+ * succeeded, comes from the business wallet and only holds payments of the airdrop asset.
+ * `retry` means Horizon has not indexed it yet.
  */
-export async function submitSignedAirdropTransaction(params: {
-  signedXdr: string;
+export async function confirmAirdropTransaction(params: {
+  txHash: string;
+  sourcePublicKey: string;
   config: AirdropConfigSnapshot;
   users: AirdropUserRow[];
   asset: AirdropAssetCode;
-  expectedSourcePublicKey?: string;
-}): Promise<SubmitAirdropResult> {
+}): Promise<SubmitAirdropResult | { ok: false; retry: true }> {
   const { config, users, asset } = params;
-  const { distributions, fees, totalToUsers } = computeAirdropDistributions(
-    users,
-    config.amount
-  );
-
+  const txHash = params.txHash.toLowerCase();
+  const { url: horizonUrl } = getAirdropHorizonConfig();
+  const horizonLink = `${horizonUrl.replace(/\/$/, "")}/transactions/${txHash}`;
+  const { distributions, fees } = computeAirdropDistributions(users, config.amount);
   const feesPayload: AirdropFeesPayload = {
     user_pool: fees.user_pool,
     app_fee: fees.app_fee,
@@ -397,160 +374,109 @@ export async function submitSignedAirdropTransaction(params: {
     app_fee_destination: AIRDROP_APP_FEE_PUBLIC_KEY,
   };
 
-  const snapshotJson = (horizon: unknown | null) =>
-    buildAirdropLogPayload({
+  const already = await prisma.airdropLog.findFirst({
+    where: { transaction_hash: txHash, success: true },
+    select: { log_id: true, total_amount: true, users_involved: true },
+  });
+  if (already) {
+    return {
+      ok: true,
+      transaction_hash: txHash,
+      horizon_url: horizonLink,
+      source_public_key: params.sourcePublicKey,
+      total_amount: already.total_amount,
+      users_involved: already.users_involved,
+      fees: feesPayload,
+      log_id: already.log_id,
+    };
+  }
+
+  const server = new Horizon.Server(horizonUrl);
+  let record: Horizon.ServerApi.TransactionRecord;
+  try {
+    record = await server.transactions().transaction(txHash).call();
+  } catch (err) {
+    const status =
+      err && typeof err === "object" && "response" in err
+        ? (err as { response?: { status?: number } }).response?.status
+        : undefined;
+    if (status === 404) return { ok: false, retry: true };
+    return { ok: false, error: "No se pudo consultar la red Stellar. Intenta de nuevo." };
+  }
+
+  const fail = async (message: string, total = 0, involved = 0) => {
+    const logId = await writeAirdropLog({
+      configId: config.config_id,
+      transactionHash: record.hash ?? txHash,
+      totalAmount: total,
+      usersInvolved: involved,
+      success: false,
+      errorMessage: message,
+      responseJson: null,
+    }).catch(() => undefined);
+    return { ok: false as const, error: message, log_id: logId };
+  };
+
+  if (!record.successful) return fail("La transacción fue rechazada por la red");
+  if (record.source_account !== params.sourcePublicKey) {
+    return fail("La transacción no sale de la wallet de tu negocio");
+  }
+
+  const ops = await server.operations().forTransaction(txHash).limit(200).call();
+  const stellarAsset = resolveStellarAsset(asset);
+  const allowed = new Set<string>([
+    ...users.map((u) => u.wallet_address?.trim() ?? ""),
+    AIRDROP_APP_FEE_PUBLIC_KEY,
+  ]);
+  let toUsers = 0;
+  let recipients = 0;
+  for (const op of ops.records) {
+    if (op.type !== "payment") return fail("La transacción contiene operaciones ajenas al airdrop");
+    const pay = op as unknown as {
+      to: string;
+      amount: string;
+      asset_type: string;
+      asset_code?: string;
+      asset_issuer?: string;
+    };
+    const sameAsset = stellarAsset.isNative()
+      ? pay.asset_type === "native"
+      : pay.asset_code === stellarAsset.getCode() &&
+        pay.asset_issuer === stellarAsset.getIssuer();
+    if (!sameAsset || !allowed.has(pay.to)) {
+      return fail("La transacción no coincide con el airdrop preparado");
+    }
+    if (pay.to !== AIRDROP_APP_FEE_PUBLIC_KEY) {
+      toUsers += Number(pay.amount);
+      recipients += 1;
+    }
+  }
+
+  const total = roundXlm(toUsers);
+  const logId = await writeAirdropLog({
+    configId: config.config_id,
+    transactionHash: txHash,
+    totalAmount: total,
+    usersInvolved: recipients,
+    success: true,
+    errorMessage: null,
+    responseJson: buildAirdropLogPayload({
       config,
       distributions,
       fees: feesPayload,
       asset,
-      horizon: compactHorizonPayload(horizon),
-    });
+      horizon: { hash: txHash, successful: true, ledger: record.ledger_attr },
+    }),
+  }).catch(() => txHash);
 
-  const { url: horizonUrl, passphrase } = getAirdropHorizonConfig();
-
-  try {
-    const transaction = new Transaction(params.signedXdr.trim(), passphrase);
-    const sourcePublicKey = transaction.source;
-    const expectedHash = txHashHex(transaction);
-
-    if (sourcePublicKey !== AIRDROP_EMISOR_PUBLIC_KEY) {
-      const logId = await writeAirdropLog({
-        configId: config.config_id,
-        transactionHash: null,
-        totalAmount: 0,
-        usersInvolved: 0,
-        success: false,
-        errorMessage: "La transacción firmada no usa la wallet emisora",
-        responseJson: snapshotJson(null),
-      });
-      return {
-        ok: false,
-        error: "La transacción firmada no usa la wallet emisora del airdrop",
-        log_id: logId,
-      };
-    }
-
-    if (
-      params.expectedSourcePublicKey &&
-      params.expectedSourcePublicKey !== sourcePublicKey
-    ) {
-      const logId = await writeAirdropLog({
-        configId: config.config_id,
-        transactionHash: null,
-        totalAmount: 0,
-        usersInvolved: 0,
-        success: false,
-        errorMessage: "La cuenta de Freighter no coincide con la preparación",
-        responseJson: snapshotJson(null),
-      });
-      return {
-        ok: false,
-        error: "La cuenta de Freighter no coincide con la preparación",
-        log_id: logId,
-      };
-    }
-
-    if (!transaction.signatures.length) {
-      const logId = await writeAirdropLog({
-        configId: config.config_id,
-        transactionHash: null,
-        totalAmount: totalToUsers,
-        usersInvolved: distributions.length,
-        success: false,
-        errorMessage: "La transacción no tiene firma",
-        responseJson: snapshotJson(null),
-      });
-      return {
-        ok: false,
-        error: "Freighter no devolvió una firma válida",
-        log_id: logId,
-      };
-    }
-
-    const server = new Horizon.Server(horizonUrl);
-    let response: Horizon.HorizonApi.SubmitTransactionResponse;
-    try {
-      response = await server.submitTransaction(transaction);
-    } catch (err) {
-      const { message, horizon } = formatHorizonError(err);
-
-      // Tx may already be included even if the HTTP submit errored/timed out.
-      try {
-        const existing = await server
-          .transactions()
-          .transaction(expectedHash)
-          .call();
-        if (existing.successful) {
-          // TransactionRecord replaces `ledger` with a CallFunction; map via ledger_attr.
-          response = {
-            hash: existing.hash,
-            ledger: existing.ledger_attr,
-            successful: existing.successful,
-            envelope_xdr: existing.envelope_xdr,
-            result_xdr: existing.result_xdr,
-            result_meta_xdr: existing.result_meta_xdr,
-            paging_token: existing.paging_token,
-          };
-        } else {
-          throw err;
-        }
-      } catch {
-        const logId = await writeAirdropLog({
-          configId: config.config_id,
-          transactionHash: null,
-          totalAmount: totalToUsers,
-          usersInvolved: distributions.length,
-          success: false,
-          errorMessage: message,
-          responseJson: snapshotJson(horizon),
-        });
-        return { ok: false, error: message, log_id: logId };
-      }
-    }
-
-    const txHash = response.hash ?? expectedHash;
-
-    let logId: string;
-    try {
-      logId = await writeAirdropLog({
-        configId: config.config_id,
-        transactionHash: txHash,
-        totalAmount: roundXlm(totalToUsers),
-        usersInvolved: distributions.length,
-        success: true,
-        errorMessage: null,
-        responseJson: snapshotJson(response),
-      });
-    } catch {
-      // Chain already succeeded — do not report failure to the admin UI.
-      logId = expectedHash;
-    }
-
-    return {
-      ok: true,
-      transaction_hash: txHash,
-      horizon_url: `${horizonUrl.replace(/\/$/, "")}/transactions/${txHash}`,
-      source_public_key: sourcePublicKey,
-      total_amount: roundXlm(totalToUsers),
-      users_involved: distributions.length,
-      fees: feesPayload,
-      log_id: logId,
-    };
-  } catch (err) {
-    const { message, horizon } = formatHorizonError(err);
-    try {
-      const logId = await writeAirdropLog({
-        configId: config.config_id,
-        transactionHash: null,
-        totalAmount: roundXlm(totalToUsers),
-        usersInvolved: distributions.length,
-        success: false,
-        errorMessage: message,
-        responseJson: snapshotJson(horizon),
-      });
-      return { ok: false, error: message, log_id: logId };
-    } catch {
-      return { ok: false, error: message };
-    }
-  }
+  return {
+    ok: true,
+    transaction_hash: txHash,
+    horizon_url: horizonLink,
+    source_public_key: params.sourcePublicKey,
+    total_amount: total,
+    users_involved: recipients,
+    fees: feesPayload,
+    log_id: logId,
+  };
 }

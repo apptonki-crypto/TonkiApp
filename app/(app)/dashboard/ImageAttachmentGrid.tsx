@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { FallbackImage } from "src/components/FallbackImage";
 
@@ -118,76 +119,79 @@ export function ImageAttachmentGrid({
         ))}
       </ul>
 
-      {openIdx !== null && items[openIdx] !== undefined ? (
-        <div
-          className="fixed inset-0 z-[200] flex flex-col bg-tonki-surface/98 p-4 sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Imagen completa"
-        >
-          <div className="flex shrink-0 justify-end pb-4">
-            <button
-              ref={closeBtnRef}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                close();
-              }}
-              className="rounded-full border border-tonki-border px-5 py-2 text-sm font-semibold text-tonki-text-secondary outline-none transition-colors hover:bg-tonki-elevated focus-visible:ring-2 focus-visible:ring-tonki-accent"
+      {openIdx !== null && items[openIdx] !== undefined
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[200] flex flex-col bg-tonki-surface/98 p-4 sm:p-6"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Imagen completa"
             >
-              Cerrar
-            </button>
-          </div>
+              <div className="flex shrink-0 justify-end pb-4">
+                <button
+                  ref={closeBtnRef}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    close();
+                  }}
+                  className="rounded-full border border-tonki-border px-5 py-2 text-sm font-semibold text-tonki-text-secondary outline-none transition-colors hover:bg-tonki-elevated focus-visible:ring-2 focus-visible:ring-tonki-accent"
+                >
+                  Cerrar
+                </button>
+              </div>
 
-          <div
-            role="presentation"
-            className="flex min-h-0 flex-1 items-center justify-center gap-4"
-            onClick={close}
-          >
-            {items.length > 1 ? (
-              <button
-                type="button"
-                aria-label="Imagen anterior"
-                className="hidden shrink-0 rounded-full border border-tonki-border px-4 py-3 text-xl text-tonki-text-secondary transition-colors hover:bg-tonki-elevated sm:inline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  goPrev();
-                }}
+              <div
+                role="presentation"
+                className="flex min-h-0 flex-1 items-center justify-center gap-4"
+                onClick={close}
               >
-                ‹
-              </button>
-            ) : null}
+                {items.length > 1 ? (
+                  <button
+                    type="button"
+                    aria-label="Imagen anterior"
+                    className="hidden shrink-0 rounded-full border border-tonki-border px-4 py-3 text-xl text-tonki-text-secondary transition-colors hover:bg-tonki-elevated sm:inline"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      goPrev();
+                    }}
+                  >
+                    ‹
+                  </button>
+                ) : null}
 
-            <FallbackImage
-              src={items[openIdx].src}
-              alt={items[openIdx].alt ?? "Publicación"}
-              className="max-h-[min(92dvh,calc(100vh-140px))] max-w-[min(100%,96vw)] object-contain"
-              onClick={(e) => e.stopPropagation()}
-            />
+                <FallbackImage
+                  src={items[openIdx].src}
+                  alt={items[openIdx].alt ?? "Publicación"}
+                  className="max-h-[min(92dvh,calc(100vh-140px))] max-w-[min(100%,96vw)] object-contain"
+                  onClick={(e) => e.stopPropagation()}
+                />
 
-            {items.length > 1 ? (
-              <button
-                type="button"
-                aria-label="Imagen siguiente"
-                className="hidden shrink-0 rounded-full border border-tonki-border px-4 py-3 text-xl text-tonki-text-secondary transition-colors hover:bg-tonki-elevated sm:inline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  goNext();
-                }}
-              >
-                ›
-              </button>
-            ) : null}
-          </div>
+                {items.length > 1 ? (
+                  <button
+                    type="button"
+                    aria-label="Imagen siguiente"
+                    className="hidden shrink-0 rounded-full border border-tonki-border px-4 py-3 text-xl text-tonki-text-secondary transition-colors hover:bg-tonki-elevated sm:inline"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      goNext();
+                    }}
+                  >
+                    ›
+                  </button>
+                ) : null}
+              </div>
 
-          <p className="shrink-0 pt-3 text-center text-xs text-tonki-text-muted">
-            {(openIdx ?? 0) + 1} / {items.length}{" "}
-            <span className="hidden sm:inline">
-              · cerrar (Esc) · anterior/siguiente (← →)
-            </span>
-          </p>
-        </div>
-      ) : null}
+              <p className="shrink-0 pt-3 text-center text-xs text-tonki-text-muted">
+                {(openIdx ?? 0) + 1} / {items.length}{" "}
+                <span className="hidden sm:inline">
+                  · cerrar (Esc) · anterior/siguiente (← →)
+                </span>
+              </p>
+            </div>,
+            document.body
+          )
+        : null}
     </>
   );
 }

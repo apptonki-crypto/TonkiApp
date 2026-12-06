@@ -1,8 +1,16 @@
+import type { AirdropAudience, AirdropCriteria } from "src/lib/airdrop/constants";
+
 export type AirdropUserRow = {
   user_id: string;
   name: string;
   wallet_address: string | null;
   tonkis: number;
+  /** Visitas al negocio (días distintos). */
+  visits?: number;
+  /** Pesos consumidos en el negocio. */
+  spent?: number;
+  /** Peso con el que se reparte el fondo; si falta, se usan los Tonkis. */
+  score?: number;
   fund_percent: number;
 };
 
@@ -14,6 +22,8 @@ export type AirdropPagePayload = {
   scheduled_end_date: string | null;
   max_users: number;
   periodicity_months: number;
+  criteria: AirdropCriteria;
+  audience: AirdropAudience;
   users: AirdropUserRow[];
 };
 
@@ -24,6 +34,8 @@ export type AirdropConfigRecord = {
   scheduled_end_date: string | null;
   periodicity_months: number;
   max_users: number;
+  criteria: AirdropCriteria;
+  audience: AirdropAudience;
 };
 
 export type AirdropCampaignArchiveRecord = {

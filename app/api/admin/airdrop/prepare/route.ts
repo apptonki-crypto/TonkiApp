@@ -1,45 +1,33 @@
 import { apiError, apiSuccess } from "src/lib/api/response";
-import { parseRequestJson } from "src/lib/api/readJsonSafely";
 import { requireActiveAdminSession } from "src/lib/api/requireActiveAdmin";
 import { loadAirdropEligibleUsers } from "src/lib/airdrop/loadAirdropEligibleUsers";
-import { airdropPrepareBodySchema } from "src/lib/airdrop/schemas";
 import { prepareAirdropTransaction } from "src/lib/airdrop/sendAirdropTransaction";
 
-export async function POST(req: Request) {
+/** Arma la transacción sin firmar; la firma y el envío los hace el negocio con Pollar. */
+export async function POST() {
   try {
     const gate = await requireActiveAdminSession();
     if (!gate.ok) return gate.response;
 
-    const raw = await parseRequestJson(req);
-    if (raw === null) {
-      return apiError("Cuerpo JSON inválido", 400);
-    }
-
-    const parsed = airdropPrepareBodySchema.safeParse(raw);
-    if (!parsed.success) {
-      const first = parsed.error.issues[0]?.message ?? "Datos inválidos";
-      return apiError(first, 400);
-    }
-
-    const { config, users } = await loadAirdropEligibleUsers(gate.userId);
+    const { config, users, sourcePublicKey } = await loadAirdropEligibleUsers(
+      gate.userId
+    );
 
     if (!config || config.amount <= 0) {
-      return apiError(
-        "Configura el monto del airdrop antes de enviarlo",
-        400
-      );
+      return apiError("Configura el monto del airdrop antes de enviarlo", 400);
+    }
+    if (!sourcePublicKey) {
+      return apiError("Tu cuenta no tiene wallet de Stellar", 400);
     }
 
     const result = await prepareAirdropTransaction({
-      sourcePublicKey: parsed.data.source_public_key,
+      sourcePublicKey,
       config,
       users,
       asset: config.asset,
     });
 
-    if (!result.ok) {
-      return apiError(result.error, 400);
-    }
+    if (!result.ok) return apiError(result.error, 400);
 
     return apiSuccess({
       unsigned_xdr: result.unsigned_xdr,

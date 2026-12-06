@@ -1,5 +1,9 @@
 import { fetchSessionJson } from "src/lib/api/fetchSessionJson";
-import { normalizeAirdropAssetCode } from "src/lib/airdrop/constants";
+import {
+  normalizeAirdropAssetCode,
+  normalizeAirdropAudience,
+  normalizeAirdropCriteria,
+} from "src/lib/airdrop/constants";
 
 import {
   isAirdropPageSuccess,
@@ -25,6 +29,8 @@ export async function fetchAdminAirdrop(opts: {
         scheduled_end_date,
         max_users,
         periodicity_months,
+        criteria,
+        audience,
         users,
       } = body;
       return {
@@ -35,6 +41,8 @@ export async function fetchAdminAirdrop(opts: {
         scheduled_end_date: scheduled_end_date ?? null,
         max_users,
         periodicity_months,
+        criteria: normalizeAirdropCriteria(criteria),
+        audience: normalizeAirdropAudience(audience),
         users,
       };
     },

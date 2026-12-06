@@ -65,6 +65,7 @@ const GoogleIcon = memo(function GoogleIcon() {
 function PollarLogin() {
   const searchParams = useSearchParams();
   const from = searchParams.get("from");
+  const accountType = searchParams.get("accountType");
   const router = useRouter();
   const { login, getClient, verified, isAuthenticated } = usePollar();
   const logoutPollar = usePollarLogout();
@@ -91,6 +92,7 @@ function PollarLogin() {
           body: JSON.stringify({
             token: accessToken,
             ...(from?.trim() ? { from } : {}),
+            ...(accountType === "business" ? { account_type: "business" } : {}),
           }),
         });
         const data = await readJsonSafely<SessionApiBody>(res);
@@ -113,7 +115,7 @@ function PollarLogin() {
         setBusy(null);
       }
     },
-    [from, logoutPollar, router]
+    [from, accountType, logoutPollar, router]
   );
 
   useEffect(() => {

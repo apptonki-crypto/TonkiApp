@@ -49,6 +49,7 @@ export const config = {
     "/rewards/:path*",
     "/admin/:path*",
     "/account/:path*",
+    "/wallet/:path*",
     "/cobro/:path*",
     "/dinamica/:path*",
     "/visita/:path*",

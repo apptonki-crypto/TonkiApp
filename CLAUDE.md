@@ -33,7 +33,7 @@ Next.js 16 App Router, React 19, TypeScript strict, Tailwind v4 (`@tailwindcss/p
 
 ```
 app/                    routes (pages + app/api/**/route.ts)
-  (app)/                customer/business shell with bottom navbar: dashboard, rewards, negocios, account, cobro/[token], dinamica/[token]
+  (app)/                customer/business shell with bottom navbar: dashboard, rewards, negocios, account, wallet, cobro/[token], dinamica/[token]
   admin/                business admin area (own header): dashboard, crm, cobrar, airdrop/*
   onboarding/empresa/   mandatory one-time business profile
   login/, presentacion/, page.tsx (landing)
@@ -41,6 +41,7 @@ src/lib/<domain>/       all business logic; route handlers stay thin
   auth/                 Pollar token verification, session JWT, roles, business-profile gate
   charges/              sale/charge creation, Tonkis credit; settlement/ = Stellar payment intent, Horizon check, onramp
   posts/                feed, uploads; dynamics/ = DB rules; chain/ = Soroban client, job outbox, worker, reconciler
+  wallet/               Horizon balances and payment history for the session's wallet, valued in MXN (WalletHud in the headers)
   crm/, airdrop/, establishment/, rewards/, users/, api/
 src/components/         shared client components (PollarAppProvider wraps the whole app)
 src/generated/prisma/   generated Prisma client (gitignored; do not edit)
