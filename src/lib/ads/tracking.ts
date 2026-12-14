@@ -82,7 +82,11 @@ export async function recordAdEvents(
 
   // Reconstruye la tira de este usuario por placement (la rotación es determinista).
   const byPlacement = new Map<string, typeof live>();
-  for (const b of live) byPlacement.set(b.placement_id, [...(byPlacement.get(b.placement_id) ?? []), b]);
+  for (const b of live) {
+    const list = byPlacement.get(b.placement_id);
+    if (list) list.push(b);
+    else byPlacement.set(b.placement_id, [b]);
+  }
   const visible = new Map<string, (typeof live)[number]>();
   for (const ads of byPlacement.values()) {
     for (const b of rotateAds(ads, userId, day).slice(0, AD_STRIP_MAX_LIMIT)) visible.set(b.booking_id, b);
