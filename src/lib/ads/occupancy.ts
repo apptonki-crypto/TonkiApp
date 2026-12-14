@@ -27,14 +27,28 @@ export function occupiesSlot(
   return booking.status === AD_BOOKING_AWAITING && booking.hold_expires_at.getTime() > now.getTime();
 }
 
-/** Cuántas reservas caen en cada día de [from, to]. */
+/**
+ * Cuántas reservas caen en cada día de [from, to]. Arreglo de diferencias: O(reservas + días)
+ * en vez de recorrer todos los días por cada reserva.
+ */
 export function countPerDay(bookings: Span[], from: string, to: string): Map<string, number> {
-  const counts = new Map(listDays(from, to).map((d) => [d, 0]));
+  const days = listDays(from, to);
+  // Día → posición. Los días son AAAA-MM-DD: se comparan como texto y se ubican sin crear Date.
+  const index = new Map(days.map((d, i) => [d, i]));
+  const delta = new Array<number>(days.length + 1).fill(0);
   for (const b of bookings) {
-    for (const day of counts.keys()) {
-      if (b.start_day <= day && day <= b.end_day) counts.set(day, (counts.get(day) ?? 0) + 1);
-    }
+    if (b.end_day < from || b.start_day > to) continue;
+    const first = b.start_day <= from ? 0 : (index.get(b.start_day) as number);
+    const last = b.end_day >= to ? days.length - 1 : (index.get(b.end_day) as number);
+    delta[first] += 1;
+    delta[last + 1] -= 1;
   }
+  const counts = new Map<string, number>();
+  let running = 0;
+  days.forEach((day, i) => {
+    running += delta[i];
+    counts.set(day, running);
+  });
   return counts;
 }
 

@@ -11,7 +11,11 @@ import { countPerDay, occupyingWhere } from "src/lib/ads/occupancy";
 import type { AdBookingView, AvailabilityDay } from "src/lib/ads/types";
 import { bookingViewSelect, toBookingView } from "src/lib/ads/view";
 
-/** Marca como vencidas las reservas sin pagar cuyo apartado ya pasó. */
+/**
+ * Marca como vencidas las reservas sin pagar cuyo apartado ya pasó. Es limpieza, no
+ * corrección: el estado real ya se calcula al leer (`effectiveBookingStatus`) y la ocupación
+ * filtra por `hold_expires_at`. Para un job programado, no para una petición GET.
+ */
 export async function expireStaleBookings(now: Date): Promise<number> {
   const r = await prisma.adBooking.updateMany({
     where: { status: AD_BOOKING_AWAITING, hold_expires_at: { lte: now } },
@@ -34,8 +38,8 @@ export async function listActivePlacements() {
   }));
 }
 
+/** Solo lectura: un GET no escribe. El estado vencido se deriva en `toBookingView`. */
 export async function listAdminBookings(adminId: string, now: Date): Promise<AdBookingView[]> {
-  await expireStaleBookings(now);
   const rows = await prisma.adBooking.findMany({
     where: { admin_id: adminId },
     orderBy: { created_at: "desc" },

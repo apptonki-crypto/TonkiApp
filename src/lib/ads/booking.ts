@@ -11,7 +11,7 @@ import {
 } from "src/lib/ads/config";
 import { daysInclusive, todayKey } from "src/lib/ads/days";
 import { intentFromBooking, withPayerFunds } from "src/lib/ads/intent";
-import { countPerDay, occupyingWhere } from "src/lib/ads/occupancy";
+import { assertCapacity, SlotFullError } from "src/lib/ads/capacity";
 import type { CreateAdBookingInput } from "src/lib/ads/schemas";
 import type { AdBookingView, AdPaymentIntent } from "src/lib/ads/types";
 import { bookingViewSelect, effectiveBookingStatus, toBookingView } from "src/lib/ads/view";
@@ -47,14 +47,13 @@ const bookingSelect = {
 
 type BookingRow = Prisma.AdBookingGetPayload<{ select: typeof bookingSelect }>;
 
-class SlotFullError extends Error {}
-
 const fail = (status: number, error: string) => ({ ok: false as const, status, error });
 
 /**
  * Crea una reserva sin pagar y congela su pago (monto, destino, memo, 30 min de apartado).
  * Repetir la misma `idempotency_key` devuelve la misma reserva: un doble clic no compra dos veces.
  * Con `capacity_per_day` bloquea la fila del placement para que dos compras a la vez no sobrevendan.
+ * Camino crítico: llave → (placement → Horizon ‖ local ‖ oferta ‖ wallet) → transacción → saldo.
  */
 export async function createAdBooking(
   adminId: string,
@@ -77,47 +76,53 @@ export async function createAdBooking(
     return fail(400, `Solo puedes reservar hasta ${AD_MAX_START_AHEAD_DAYS} días adelante.`);
   }
 
-  const placement = await prisma.adPlacement.findUnique({ where: { code: input.placement_code } });
+  // Barato y sin I/O: si Tonki no tiene wallet para cobrar, no tiene caso consultar nada.
+  const destination = readAdsWallet();
+  if (!destination) return fail(503, ADS_UNAVAILABLE);
+  const network = readSettlementNetwork();
+
+  // Las consultas no dependen entre sí: van en paralelo. La revisión en Horizon solo espera
+  // al placement (necesita su activo), no a las demás.
+  const placementQuery = prisma.adPlacement.findUnique({ where: { code: input.placement_code } });
+  const [placement, establishment, postOwned, payer, destinationCheck] = await Promise.all([
+    placementQuery,
+    prisma.establishment.findFirst({
+      where: {
+        admin_id: adminId,
+        ...(input.establishment_id ? { establishment_id: input.establishment_id } : {}),
+      },
+      orderBy: { created_at: "asc" },
+      select: { establishment_id: true },
+    }),
+    input.target_type === AD_TARGET_POST
+      ? prisma.post
+          .findFirst({ where: { post_id: input.target_post_id, author_id: adminId }, select: { post_id: true } })
+          .then(Boolean)
+      : Promise.resolve(true),
+    prisma.user.findUnique({ where: { user_id: adminId }, select: { wallet_address: true } }),
+    placementQuery.then((p) => {
+      const asset = p?.active ? assetFromColumns(p.price_asset_code, p.price_asset_issuer) : null;
+      return asset
+        ? (deps.checkDestination ?? checkDestinationAccount)(readHorizonUrl(network), destination, asset)
+        : null;
+    }),
+  ]);
+
   if (!placement || !placement.active) return fail(404, "Ese espacio de anuncio no existe.");
   const asset = assetFromColumns(placement.price_asset_code, placement.price_asset_issuer);
   if (!asset) {
     console.error(`[anuncios] ${placement.code}: activo de precio no válido`);
     return fail(503, ADS_UNAVAILABLE);
   }
-
-  const establishment = await prisma.establishment.findFirst({
-    where: {
-      admin_id: adminId,
-      ...(input.establishment_id ? { establishment_id: input.establishment_id } : {}),
-    },
-    orderBy: { created_at: "asc" },
-    select: { establishment_id: true },
-  });
   if (!establishment) {
     return input.establishment_id
       ? fail(404, "Ese local no es de tu negocio.")
       : fail(409, "Primero completa el perfil de tu negocio.");
   }
-
-  if (input.target_type === AD_TARGET_POST) {
-    const post = await prisma.post.findFirst({
-      where: { post_id: input.target_post_id, author_id: adminId },
-      select: { post_id: true },
-    });
-    if (!post) return fail(404, "Esa oferta no es de tu negocio.");
-  }
-
-  const destination = readAdsWallet();
-  if (!destination) return fail(503, ADS_UNAVAILABLE);
-  const network = readSettlementNetwork();
-  const check = await (deps.checkDestination ?? checkDestinationAccount)(
-    readHorizonUrl(network),
-    destination,
-    asset
-  );
-  if (check === "missing" || check === "no_trustline") {
+  if (!postOwned) return fail(404, "Esa oferta no es de tu negocio.");
+  if (destinationCheck === "missing" || destinationCheck === "no_trustline") {
     console.error(
-      `[anuncios] la wallet ${destination} no puede recibir ${settlementAssetCode(asset)} en ${network}: ${check}`
+      `[anuncios] la wallet ${destination} no puede recibir ${settlementAssetCode(asset)} en ${network}: ${destinationCheck}`
     );
     return fail(503, ADS_UNAVAILABLE);
   }
@@ -150,21 +155,17 @@ export async function createAdBooking(
   let row: BookingRow;
   try {
     row = await prisma.$transaction(async (tx) => {
-      const capacity = placement.capacity_per_day;
-      if (capacity !== null) {
-        // Bloquea el placement: las compras del mismo espacio se forman una tras otra.
-        await tx.$queryRaw`SELECT placement_id FROM AdPlacement WHERE placement_id = ${placement.placement_id} FOR UPDATE`;
-        const taken = await tx.adBooking.findMany({
-          where: occupyingWhere(placement.placement_id, input.start_day, input.end_day, now),
-          select: { start_day: true, end_day: true },
-        });
-        const counts = countPerDay(taken, input.start_day, input.end_day);
-        if ([...counts.values()].some((n) => n >= capacity)) throw new SlotFullError();
-      }
+      await assertCapacity(tx, {
+        placementId: placement.placement_id,
+        capacity: placement.capacity_per_day,
+        from: input.start_day,
+        to: input.end_day,
+        now,
+      });
       return tx.adBooking.create({ data, select: bookingSelect });
     });
   } catch (err) {
-    if (err instanceof SlotFullError) return fail(409, "Ya no hay lugar en esas fechas.");
+    if (err instanceof SlotFullError) return fail(409, err.message);
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       // Otra petición con la misma llave ganó la carrera: devolvemos la suya.
       const winner = await findByKey(adminId, input.idempotency_key);
@@ -177,7 +178,7 @@ export async function createAdBooking(
     ok: true,
     created: true,
     booking: toBookingView(row, now),
-    intent: await intentWithFunds(row, adminId, now, deps),
+    intent: await intentWithFunds(row, payer?.wallet_address, now, deps),
   };
 }
 
@@ -201,27 +202,26 @@ async function replay(
     row.end_day === input.end_day &&
     row.target_type === input.target_type;
   if (!same) return fail(409, "Esa compra ya se registró con otros datos. Recarga e intenta de nuevo.");
+  const payer =
+    effectiveBookingStatus(row, now) === AD_BOOKING_AWAITING
+      ? await prisma.user.findUnique({ where: { user_id: adminId }, select: { wallet_address: true } })
+      : null;
   return {
     ok: true,
     created: false,
     booking: toBookingView(row, now),
-    intent: await intentWithFunds(row, adminId, now, deps),
+    intent: await intentWithFunds(row, payer?.wallet_address, now, deps),
   };
 }
 
 /** Solo una reserva sin pagar y vigente trae pago a firmar. */
 async function intentWithFunds(
   row: BookingRow,
-  adminId: string,
+  payerAddress: string | null | undefined,
   now: Date,
   deps: Deps
 ): Promise<AdPaymentIntent | null> {
   if (effectiveBookingStatus(row, now) !== AD_BOOKING_AWAITING) return null;
   const intent = intentFromBooking(row);
-  if (!intent) return null;
-  const payer = await prisma.user.findUnique({
-    where: { user_id: adminId },
-    select: { wallet_address: true },
-  });
-  return withPayerFunds(intent, payer?.wallet_address, deps.readPayer);
+  return intent ? withPayerFunds(intent, payerAddress, deps.readPayer) : null;
 }

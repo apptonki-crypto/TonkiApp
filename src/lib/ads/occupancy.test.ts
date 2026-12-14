@@ -44,4 +44,18 @@ describe("qué ocupa lugar", () => {
     );
     expect(Object.fromEntries(counts)).toEqual({ "2026-12-14": 1, "2026-12-15": 2, "2026-12-16": 1 });
   });
+
+  it("recorta reservas que empiezan antes o terminan después del rango e ignora las de fuera", () => {
+    const counts = countPerDay(
+      [
+        { start_day: "2026-12-01", end_day: "2026-12-31" },
+        { start_day: "2026-12-10", end_day: "2026-12-13" },
+        { start_day: "2026-12-17", end_day: "2026-12-20" },
+        { start_day: "2026-12-16", end_day: "2026-12-16" },
+      ],
+      "2026-12-14",
+      "2026-12-16"
+    );
+    expect(Object.fromEntries(counts)).toEqual({ "2026-12-14": 1, "2026-12-15": 1, "2026-12-16": 2 });
+  });
 });

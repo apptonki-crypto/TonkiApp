@@ -8,7 +8,7 @@ const prismaMock = vi.hoisted(() => ({
 }));
 vi.mock("src/lib/db", () => ({ default: prismaMock }));
 
-import { expireStaleBookings, listLiveAds, loadAvailability } from "./queries";
+import { expireStaleBookings, listAdminBookings, listLiveAds, loadAvailability } from "./queries";
 
 const NOW = new Date("2026-12-13T18:00:00Z");
 
@@ -24,6 +24,34 @@ describe("reservas sin pagar o vencidas no se muestran", () => {
       start_day: { lte: "2026-12-16" },
       end_day: { gte: "2026-12-16" },
     });
+  });
+
+  it("listar mis reservas no escribe en la base y muestra como vencidas las sin pagar pasadas", async () => {
+    prismaMock.adBooking.findMany.mockResolvedValue([
+      {
+        booking_id: "bk-1",
+        establishment_id: "est-1",
+        start_day: "2026-12-15",
+        end_day: "2026-12-17",
+        days: 3,
+        price_per_day: new Prisma.Decimal("1"),
+        amount: new Prisma.Decimal("3"),
+        target_type: "establishment",
+        target_post_id: null,
+        title: "QA",
+        image_url: null,
+        status: "awaiting_payment",
+        hold_expires_at: new Date(NOW.getTime() - 1),
+        pay_asset_code: "XLM",
+        pay_tx_hash: null,
+        pay_confirmed_at: null,
+        created_at: NOW,
+        placement: { code: "feed_sponsored_strip", price_asset_code: "XLM" },
+      },
+    ]);
+    const list = await listAdminBookings("negocio-1", NOW);
+    expect(prismaMock.adBooking.updateMany).not.toHaveBeenCalled();
+    expect(list[0].status).toBe("expired");
   });
 
   it("vence las reservas sin pagar cuyo apartado ya pasó", async () => {

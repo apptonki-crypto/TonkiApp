@@ -5,7 +5,7 @@ import {
   AD_BOOKING_CONFIRMED,
   AD_BOOKING_EXPIRED,
 } from "src/lib/ads/config";
-import { countPerDay, occupyingWhere } from "src/lib/ads/occupancy";
+import { assertCapacity, SlotFullError } from "src/lib/ads/capacity";
 import { readHorizonUrl, TX_HASH_PATTERN } from "src/lib/charges/settlement/config";
 import { verifyPaymentOnChain } from "src/lib/charges/settlement/horizon";
 import { assetFromColumns } from "src/lib/charges/settlement/intent";
@@ -22,8 +22,6 @@ const REASON_MESSAGE = {
 } as const;
 
 const USED = "Esta transferencia ya se usó.";
-
-class SlotFullError extends Error {}
 
 /**
  * Verifica en Horizon el pago de una reserva y la confirma. Nunca confía en el cliente.
@@ -56,10 +54,12 @@ export async function settleAdBooking(
     return { ok: false, status: 409, error: "Esta reserva se canceló." };
   }
 
-  const usedElsewhere = await prisma.adBooking.findUnique({
-    where: { pay_tx_hash: hash },
-    select: { booking_id: true },
-  });
+  // Dos lecturas independientes antes de ir a la red: en paralelo.
+  const [usedElsewhere, admin] = await Promise.all([
+    prisma.adBooking.findUnique({ where: { pay_tx_hash: hash }, select: { booking_id: true } }),
+    prisma.user.findUnique({ where: { user_id: adminId }, select: { wallet_address: true } }),
+  ]);
+  // Atajo antes de llamar a Horizon; la garantía real es el índice único de pay_tx_hash.
   if (usedElsewhere) return { ok: false, status: 409, error: USED };
 
   const asset = assetFromColumns(booking.pay_asset_code, booking.pay_asset_issuer);
@@ -67,10 +67,6 @@ export async function settleAdBooking(
     return { ok: false, status: 409, error: "A esta reserva le falta el pago. Crea otra." };
   }
 
-  const admin = await prisma.user.findUnique({
-    where: { user_id: adminId },
-    select: { wallet_address: true },
-  });
   const verification = await (deps.verify ?? verifyPaymentOnChain)(
     deps.horizonUrl ?? readHorizonUrl(booking.pay_network === "mainnet" ? "mainnet" : "testnet"),
     {
@@ -94,23 +90,20 @@ export async function settleAdBooking(
   }
 
   const now = (deps.now ?? (() => new Date()))();
-  const capacity = booking.placement.capacity_per_day;
   const holdLost = booking.hold_expires_at.getTime() <= now.getTime();
 
   try {
     const marked = await prisma.$transaction(async (tx) => {
-      if (capacity !== null && holdLost) {
+      if (holdLost) {
         // Se le venció el apartado: alguien pudo tomar su lugar mientras pagaba.
-        await tx.$queryRaw`SELECT placement_id FROM AdPlacement WHERE placement_id = ${booking.placement_id} FOR UPDATE`;
-        const taken = await tx.adBooking.findMany({
-          where: {
-            ...occupyingWhere(booking.placement_id, booking.start_day, booking.end_day, now),
-            NOT: { booking_id: booking.booking_id },
-          },
-          select: { start_day: true, end_day: true },
+        await assertCapacity(tx, {
+          placementId: booking.placement_id,
+          capacity: booking.placement.capacity_per_day,
+          from: booking.start_day,
+          to: booking.end_day,
+          now,
+          excludeBookingId: booking.booking_id,
         });
-        const counts = countPerDay(taken, booking.start_day, booking.end_day);
-        if ([...counts.values()].some((n) => n >= capacity)) throw new SlotFullError();
       }
       return tx.adBooking.updateMany({
         where: {

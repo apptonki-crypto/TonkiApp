@@ -22,7 +22,7 @@ Cualquier negocio activo (`User.type = admin`) con un local. **No exige membres�
 | Inicio | Desde hoy (hora de la Ciudad de México) hasta 90 días adelante |
 | Duración | 1 a 30 días, inclusive |
 | Precio | `AdPlacement.price_per_day` × días, congelado al reservar. Inicial: 1 XLM por día (migración `20261213130000_backend2_ad_placement_seed`). Se cambia con un `UPDATE`, sin tocar código |
-| Apartado sin pagar | 30 min. Después queda `expired`, no ocupa lugar y no se muestra |
+| Apartado sin pagar | 30 min. Después cuenta como `expired`: no ocupa lugar y no se muestra |
 | Pago tardío | Si llega un pago válido después del apartado, se confirma igual (con límite de lugares, solo si aún hay lugar) |
 | Quién cobra | `ADS_WALLET_ADDRESS`; si falta, `MEMBERSHIP_WALLET_ADDRESS`. Nunca la wallet del negocio |
 | La oferta | Si `target_type = post`, la publicación tiene que ser del mismo negocio |
@@ -33,7 +33,7 @@ Cualquier negocio activo (`User.type = admin`) con un local. **No exige membres�
 |---|---|
 | Elegir fechas y reservar con crédito de prueba | Calendario + reserva + pago en XLM verificado en Horizon |
 | La concurrencia no sobrevende ni cobra doble | `(admin_id, idempotency_key)` único: un doble clic devuelve la misma reserva. `pay_tx_hash` único y confirmación con `UPDATE ... WHERE status IN (awaiting_payment, expired) AND pay_tx_hash IS NULL`: un pago confirma una sola reserva y una reserva se paga una vez. Con `capacity_per_day`, la compra bloquea la fila del placement (`SELECT ... FOR UPDATE`) antes de contar |
-| Reservas sin pagar o vencidas no se muestran | Solo `confirmed` sale en `listLiveAds`. Las sin pagar con apartado vencido se marcan `expired` al leer |
+| Reservas sin pagar o vencidas no se muestran | Solo `confirmed` sale en `listLiveAds`. Una sin pagar con el apartado vencido se reporta como `expired` al leer (sin escribir) y deja de ocupar lugar; `expireStaleBookings` la marca en la base desde un job |
 | Reserva confirmada aparece dentro de sus fechas | `listLiveAds(placement, día)` = `confirmed` y `start_day ≤ día ≤ end_day`. La usará la tira patrocinada |
 
 ## Pruebas

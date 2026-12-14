@@ -110,6 +110,17 @@ describe("createAdBooking: elegir fechas y reservar con crédito de prueba", () 
     expect(r.intent).toMatchObject({ destination: WALLET, amount: "3.0000000", asset_code: "XLM" });
   });
 
+  it("lee la wallet del negocio una sola vez y consulta Horizon en paralelo con la base", async () => {
+    let releaseEstablishment: (v: unknown) => void = () => {};
+    prismaMock.establishment.findFirst.mockReturnValue(new Promise((r) => (releaseEstablishment = r)));
+    const pending = createAdBooking("negocio-1", input(), deps);
+    // Mientras el local sigue sin responder, Horizon ya se consultó.
+    await vi.waitFor(() => expect(checkDestination).toHaveBeenCalledOnce());
+    releaseEstablishment({ establishment_id: "est-1" });
+    expect((await pending).ok).toBe(true);
+    expect(prismaMock.user.findUnique).toHaveBeenCalledOnce();
+  });
+
   it("rechaza una fecha de inicio pasada", async () => {
     const r = await createAdBooking("negocio-1", input({ start_day: "2026-12-12", end_day: "2026-12-14" }), deps);
     expect(r).toMatchObject({ ok: false, status: 400 });
