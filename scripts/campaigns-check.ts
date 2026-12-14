@@ -11,8 +11,10 @@ import { randomUUID } from "node:crypto";
 import { addDays, todayKey } from "src/lib/ads/days";
 import { createCampaign } from "src/lib/campaigns/create";
 import { assertCampaignPayable } from "src/lib/campaigns/payable";
+import { assertDistributionAuthorized } from "src/lib/campaigns/distribution";
 import { reconcileCampaign } from "src/lib/campaigns/reconcile";
 import { createCampaignSchema } from "src/lib/campaigns/schemas";
+import { approveCampaignSnapshot, freezeCampaignSnapshot } from "src/lib/campaigns/snapshot";
 import prisma from "src/lib/db";
 import { Prisma } from "src/generated/prisma/client";
 
@@ -37,6 +39,7 @@ async function main() {
     data: { name: `QA campaign ${run}`, type: "admin", status: "active", wallet_address: `G${"W".repeat(55)}` },
   });
   const est = await prisma.establishment.create({ data: { admin_id: admin.user_id, name: `Local QA ${run}` } });
+  const extraUserIds: string[] = [];
   const input = (over: Record<string, unknown> = {}) =>
     createCampaignSchema.parse({
       name: "QA campaign",
@@ -162,12 +165,168 @@ async function main() {
       conc.every((r) => r.ok) && recRows === 1,
       `${conc.filter((r) => r.ok).length}/${N} ok, ${recRows} fila(s) de conciliación`
     );
+
+    // --- Cierre y aprobación (casos 9–14): campaign nuevo, con clientes y cargos reales ---
+    const est2 = await prisma.establishment.create({ data: { admin_id: admin.user_id, name: `Local QA 2 ${run}` } });
+    const mkCustomer = async (n: number, wallet: boolean) => {
+      const u = await prisma.user.create({
+        data: {
+          name: `QA cliente ${run} ${n}`,
+          type: "user",
+          status: "active",
+          ...(wallet ? { wallet_address: `G${String.fromCharCode(64 + n).repeat(55)}` } : {}),
+        },
+      });
+      extraUserIds.push(u.user_id);
+      return u;
+    };
+    const c1 = await mkCustomer(3, true);
+    const c2 = await mkCustomer(4, true);
+    const c3 = await mkCustomer(5, true);
+    const cNoWallet = await mkCustomer(6, false);
+    const otherAdmin = await prisma.user.create({
+      data: { name: `QA otro negocio ${run}`, type: "admin", status: "active", wallet_address: `G${"H".repeat(55)}` },
+    });
+    extraUserIds.push(otherAdmin.user_id);
+
+    const created9 = await createCampaign(admin.user_id, input({ idempotency_key: `qa-snap-${run}` }), deps);
+    if (!created9.ok) throw new Error(`No se pudo crear el campaign del cierre: ${created9.status}`);
+    const snapCampId = created9.campaign.campaign_id;
+    await prisma.campaign.update({
+      where: { campaign_id: snapCampId },
+      data: {
+        start_day: addDays(today, -10),
+        end_day: today,
+        status: "active",
+        criteria: "visits",
+        max_winners: 2,
+        min_qualified_visits: 1,
+      },
+    });
+    const snapEntry = (kind: string, amount: string, key: string) => ({
+      campaign_id: snapCampId,
+      kind,
+      amount: new Prisma.Decimal(amount),
+      asset_code: "USDC",
+      asset_issuer: ISSUER,
+      network: "testnet",
+      status: "confirmed",
+      idempotency_key: `qa-snap-led-${key}-${run}`,
+    });
+    await prisma.campaignLedgerEntry.createMany({
+      data: [
+        snapEntry("deposit", "100", "dep"),
+        snapEntry("supply", "-100", "sup"),
+        snapEntry("withdraw", "104", "wd"),
+        snapEntry("fee", "-1", "fee"),
+        snapEntry("realized_yield", "4", "ry"),
+      ],
+    });
+    let tokenN = 0;
+    const charge = (establishmentId: string, userId: string, paidAt: string) =>
+      prisma.charge.create({
+        data: {
+          establishment_id: establishmentId,
+          admin_id: admin.user_id,
+          amount: new Prisma.Decimal("100"),
+          cashback_percent: 5,
+          token: `qa-${run}-${++tokenN}`,
+          expires_at: new Date(`${addDays(today, 30)}T00:00:00Z`),
+          status: "credited",
+          claimed_by_user_id: userId,
+          pay_confirmed_at: new Date(paidAt),
+        },
+      });
+    const at = (daysAgo: number, hhmm: string) => `${addDays(today, -daysAgo)}T${hhmm}:00Z`;
+    // cliente 1: dos cargos el mismo día local (10:00 y 17:00 CDMX) + otro día.
+    await charge(est.establishment_id, c1.user_id, at(5, "16:00"));
+    await charge(est.establishment_id, c1.user_id, at(5, "23:00"));
+    await charge(est.establishment_id, c1.user_id, at(4, "18:00"));
+    // cliente 2: un cargo.
+    await charge(est.establishment_id, c2.user_id, at(3, "18:00"));
+    // cliente 3: solo compró en el otro local.
+    for (const d of [6, 5, 4]) await charge(est2.establishment_id, c3.user_id, at(d, "18:00"));
+    // cliente sin wallet: una visita.
+    await charge(est.establishment_id, cNoWallet.user_id, at(2, "18:00"));
+
+    // 9. No se puede cerrar antes de que termine.
+    const early = await freezeCampaignSnapshot(snapCampId, { adminId: admin.user_id });
+    check("Cierre anticipado rechazado", !early.ok && early.status === 409, early.ok ? "aceptado" : `${early.status}`);
+
+    await prisma.campaign.update({ where: { campaign_id: snapCampId }, data: { end_day: addDays(today, -1) } });
+    const rec9 = await reconcileCampaign(snapCampId);
+    check("Conciliación del cierre", rec9.ok && rec9.reconciliation.status === "ok", rec9.ok ? rec9.reconciliation.status : `${rec9.status} ${rec9.error}`);
+
+    // 10. Elegibles congelados.
+    const f10 = await freezeCampaignSnapshot(snapCampId, { adminId: admin.user_id });
+    let hash10 = "";
+    if (f10.ok) {
+      const s = f10.snapshot;
+      hash10 = s.entries_hash;
+      const e1 = s.entries.find((e) => e.user_id === c1.user_id);
+      const e2 = s.entries.find((e) => e.user_id === c2.user_id);
+      const sum = s.entries.reduce((acc, e) => acc.plus(e.amount), new Prisma.Decimal(0));
+      check(
+        "Elegibles congelados",
+        f10.created &&
+          e1?.qualified_visits === 2 &&
+          e2?.qualified_visits === 1 &&
+          !s.entries.some((e) => e.user_id === c3.user_id || e.user_id === cNoWallet.user_id) &&
+          s.total_customers_amount === "100.0000000" &&
+          s.merchant_amount === "3.0000000" &&
+          sum.toFixed(7) === s.total_customers_amount,
+        `${s.entries.length} elegible(s), visitas c1=${e1?.qualified_visits} c2=${e2?.qualified_visits}, clientes ${s.total_customers_amount}, comercio ${s.merchant_amount}, suma ${sum.toFixed(7)}`
+      );
+    } else {
+      check("Elegibles congelados", false, `${f10.status} ${f10.error}`);
+    }
+
+    // 11. Congelado no cambia aunque haya nuevos cargos.
+    await charge(est.establishment_id, c2.user_id, at(1, "18:00"));
+    const f11 = await freezeCampaignSnapshot(snapCampId, { adminId: admin.user_id });
+    check(
+      "Congelado no cambia",
+      f10.ok && f11.ok && !f11.created && f11.snapshot.snapshot_id === f10.snapshot.snapshot_id && f11.snapshot.entries_hash === f10.snapshot.entries_hash,
+      f11.ok ? `created ${f11.created}, mismo id ${f10.ok && f11.snapshot.snapshot_id === f10.snapshot.snapshot_id}` : `${f11.status} ${f11.error}`
+    );
+
+    // 12. Aprobación no autorizada.
+    const wrongAdmin = await approveCampaignSnapshot(snapCampId, { adminId: otherAdmin.user_id, entriesHash: hash10 });
+    const wrongHash = await approveCampaignSnapshot(snapCampId, { adminId: admin.user_id, entriesHash: "0".repeat(64) });
+    const authBefore = await assertDistributionAuthorized(snapCampId);
+    check(
+      "Aprobación no autorizada",
+      !wrongAdmin.ok && wrongAdmin.status === 404 && !wrongHash.ok && wrongHash.status === 409 && !authBefore.ok && authBefore.status === 409,
+      `otro negocio ${wrongAdmin.ok ? "aceptado" : wrongAdmin.status}, hash incorrecto ${wrongHash.ok ? "aceptado" : wrongHash.status}, distribución sin aprobar ${authBefore.ok ? "autorizada" : authBefore.status}`
+    );
+
+    // 13. Aprobado por el comercio.
+    const ap = await approveCampaignSnapshot(snapCampId, { adminId: admin.user_id, entriesHash: hash10 });
+    const authAfter = await assertDistributionAuthorized(snapCampId);
+    check(
+      "Aprobado por el comercio",
+      ap.ok && ap.snapshot.status === "approved" && authAfter.ok,
+      ap.ok ? `estado ${ap.snapshot.status}, distribución ${authAfter.ok ? "autorizada" : authAfter.status}` : `${ap.status} ${ap.error}`
+    );
+
+    // 14. Alteración detectada.
+    const firstEntry = await prisma.campaignSnapshotEntry.findFirstOrThrow({ where: { snapshot: { campaign_id: snapCampId } } });
+    await prisma.campaignSnapshotEntry.updateMany({
+      where: { entry_id: firstEntry.entry_id },
+      data: { amount: firstEntry.amount.plus(1) },
+    });
+    const tampered = await assertDistributionAuthorized(snapCampId);
+    check("Alteración detectada", !tampered.ok && tampered.status === 409, tampered.ok ? "autorizada" : `${tampered.status} ${tampered.error}`);
   } finally {
+    await prisma.campaignSnapshotEntry.deleteMany({ where: { snapshot: { campaign: { admin_id: admin.user_id } } } });
+    await prisma.campaignSnapshot.deleteMany({ where: { campaign: { admin_id: admin.user_id } } });
+    await prisma.charge.deleteMany({ where: { establishment: { admin_id: admin.user_id } } });
     await prisma.campaignReconciliation.deleteMany({ where: { campaign: { admin_id: admin.user_id } } });
     await prisma.campaignLedgerEntry.deleteMany({ where: { campaign: { admin_id: admin.user_id } } });
     await prisma.adBooking.deleteMany({ where: { admin_id: admin.user_id } });
     await prisma.campaign.deleteMany({ where: { admin_id: admin.user_id } });
-    await prisma.establishment.delete({ where: { establishment_id: est.establishment_id } });
+    await prisma.establishment.deleteMany({ where: { admin_id: admin.user_id } });
+    if (extraUserIds.length) await prisma.user.deleteMany({ where: { user_id: { in: extraUserIds } } });
     await prisma.user.delete({ where: { user_id: admin.user_id } });
     await prisma.$disconnect();
   }

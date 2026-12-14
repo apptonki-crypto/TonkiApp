@@ -1,4 +1,4 @@
-# Backend 2 — crear campaign
+# Backend 2 — campaigns
 
 14 de diciembre de 2026. Un negocio crea un campaign de recompensas para uno de sus locales: presupuesto en USDC, fechas y reglas de pago. La cuota de un anuncio va por separado. Tablas en [`BACKEND2_ESQUEMA.md`](./BACKEND2_ESQUEMA.md). Lógica en `src/lib/campaigns/`, rutas en `app/api/admin/campaigns/`.
 
@@ -130,6 +130,66 @@ OK   Conciliar × 20: 20/20 ok, 1 fila(s) de conciliación
 
 - Programar el job (`CRON_SECRET`) en el servidor.
 - Que Backend 1 escriba las filas `supply`, `withdraw`, `fee` y `realized_yield` con la convención de signo de arriba.
+
+## Tarea 6: snapshot de elegibles y aprobación del comercio
+
+### Endpoints
+
+| Método | Ruta | Qué hace |
+| --- | --- | --- |
+| `GET` | `/api/admin/campaigns/[id]/snapshot` | Snapshot congelado con sus elegibles y montos. |
+| `POST` | `/api/admin/campaigns/[id]/snapshot` | Congela elegibles y montos al cierre (201 la primera vez, 200 si ya existía). |
+| `POST` | `/api/admin/campaigns/[id]/snapshot/approve` | El comercio aprueba con `{ "entries_hash": "..." }`, el hash que vio. |
+
+Exigen sesión de negocio con membresía (402 sin ella) y solo ven campaigns propios (404 si no).
+
+### Ranking de loyalty reutilizado
+
+`src/lib/loyalty/ranking.ts` (`rankLoyalty`) es el mismo ranking del airdrop: puntaje por criterio (`tonkis`, `visits`, `spent`) y desempate estable (visitas, Tonkis, `user_id`). El airdrop ahora lo usa también, sin cambiar su resultado.
+
+### Qué cuenta como visita
+
+- Un `Charge` en `credited` reclamado por el cliente, en **el local del campaign**: otra tienda, aunque sea del mismo negocio, cuenta cero.
+- Fecha de la visita: `pay_confirmed_at` (o `updated_at` si no hay), en día local CDMX, entre `start_day` y `end_day`.
+- Dos compras el mismo día local cuentan **una** visita; Tonkis y pesos sí se suman.
+- Elegible: cliente activo con wallet y `qualified_visits >= min_qualified_visits`. Entran los primeros `max_winners`.
+
+### Montos
+
+- Clientes: `principal + min(0, net_yield)` (si el rendimiento neto es negativo, lo absorbe el pool de clientes). Comercio: `max(0, net_yield)`.
+- Reparto proporcional al puntaje, truncado a 7 decimales; el polvo va al rank 1. La suma es exactamente el total de clientes.
+- Sin elegibles, todo va al comercio.
+
+### Congelado
+
+- Requiere que el campaign esté `reconciled` con conciliación `ok` (tarea 5).
+- **Cierre anticipado rechazado**: antes de que termine `end_day` responde 409.
+- Una vez congelado no se recalcula: repetir devuelve el mismo snapshot. El campaign pasa a `pending_approval`.
+- `entries_hash` = sha256 de las filas en orden de rank; cualquier cambio en una fila lo rompe.
+
+### Distribución no autorizada rechazada
+
+- Aprobar: solo el negocio dueño, con el `entries_hash` que vio; se recalcula el hash de las filas guardadas y se vuelve a revisar `assertCampaignPayable` (faltante o retiro pendiente bloquea). Snapshot y campaign pasan a `approved`.
+- `assertDistributionAuthorized(campaignId)` (`src/lib/campaigns/distribution.ts`) es el guard que el envío de payouts **debe** llamar: campaign y snapshot aprobados por el dueño, hash intacto, suma de montos igual al total y campaign pagable. Si no, 409 "Distribución no autorizada: ...".
+
+### Pruebas (14 de diciembre)
+
+`npm run campaigns:check` agrega comprobaciones contra MySQL local:
+
+```
+OK   Cierre anticipado rechazado: 409
+OK   Conciliación del cierre: ok
+OK   Elegibles congelados: 2 elegible(s), visitas c1=2 c2=1, clientes 100.0000000, comercio 3.0000000, suma 100.0000000
+OK   Congelado no cambia: created false, mismo id true
+OK   Aprobación no autorizada: otro negocio 404, hash incorrecto 409, distribución sin aprobar 409
+OK   Aprobado por el comercio: estado approved, distribución autorizada
+OK   Alteración detectada: 409 Distribución no autorizada: los elegibles no coinciden con el snapshot aprobado.
+```
+
+### Pendiente
+
+- Confirmar con producto el reparto del rendimiento (negativo a clientes, positivo al comercio).
+- El envío de payouts no existe todavía; cuando se haga debe llamar `assertDistributionAuthorized`.
 
 ## Pendiente (tarea 4)
 
