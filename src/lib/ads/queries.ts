@@ -98,6 +98,7 @@ export async function loadAvailability(
  * Sin pagar, vencidos o cancelados nunca salen. Lo usa la tira patrocinada.
  */
 export async function listLiveAds(placementCode: string, day: string) {
+  // Sin orderBy: la tira reordena con `rotateAds`, ordenar aquí sería un filesort de más.
   return prisma.adBooking.findMany({
     where: {
       placement: { code: placementCode, active: true },
@@ -105,17 +106,13 @@ export async function listLiveAds(placementCode: string, day: string) {
       start_day: { lte: day },
       end_day: { gte: day },
     },
-    orderBy: { pay_confirmed_at: "asc" },
     select: {
       booking_id: true,
-      placement_id: true,
       establishment_id: true,
       target_type: true,
       target_post_id: true,
       title: true,
       image_url: true,
-      start_day: true,
-      end_day: true,
       establishment: { select: { name: true, avatar_url: true } },
     },
   });

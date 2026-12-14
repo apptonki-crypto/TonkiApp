@@ -1,6 +1,14 @@
 import { z } from "zod";
 
-import { AD_STRIP_PLACEMENT_CODE, AD_TARGET_ESTABLISHMENT, AD_TARGET_POST } from "src/lib/ads/config";
+import {
+  AD_EVENT_TYPES,
+  AD_EVENTS_MAX_BATCH,
+  AD_STRIP_DEFAULT_LIMIT,
+  AD_STRIP_MAX_LIMIT,
+  AD_STRIP_PLACEMENT_CODE,
+  AD_TARGET_ESTABLISHMENT,
+  AD_TARGET_POST,
+} from "src/lib/ads/config";
 import { isDayKey } from "src/lib/ads/days";
 
 const dayKey = (label: string) =>
@@ -42,3 +50,29 @@ export const availabilityQuerySchema = z.object({
   from: dayKey("Fecha inicial"),
   to: dayKey("Fecha final"),
 });
+
+/** GET /api/ads/strip */
+export const stripQuerySchema = z.object({
+  placement: z.string().trim().min(1).max(40).default(AD_STRIP_PLACEMENT_CODE),
+  limit: z.coerce.number().int().min(1).max(AD_STRIP_MAX_LIMIT).default(AD_STRIP_DEFAULT_LIMIT),
+});
+
+/** POST /api/ads/events: lote de impresiones o clics de la tira. */
+export const adEventsSchema = z.object({
+  events: z
+    .array(
+      z.object({
+        // Minúsculas: MySQL compara sin mayúsculas, el Map de tracking no.
+        booking_id: z.uuid().transform((id) => id.toLowerCase()),
+        type: z.enum(AD_EVENT_TYPES),
+      })
+    )
+    .min(1)
+    .max(AD_EVENTS_MAX_BATCH),
+});
+
+/** GET /api/admin/ads/stats */
+export const adStatsQuerySchema = z
+  .object({ from: dayKey("Fecha desde").optional(), to: dayKey("Fecha hasta").optional() })
+  .refine((q) => !q.from || !q.to || q.from <= q.to, { message: "Rango inválido" });
+

@@ -3,8 +3,9 @@
  *
  *   npm run ads:concurrency
  *
- * Lanza muchas peticiones a la vez contra la lógica real (`createAdBooking`, `settleAdBooking`)
- * y revisa en la base que no se sobrevenda ni se cobre doble. Horizon se simula: no toca la red.
+ * Lanza muchas peticiones a la vez contra la lógica real (`createAdBooking`, `settleAdBooking`,
+ * `recordAdEvents`, `loadStrip`) y revisa en la base que no se sobrevenda, no se cobre doble y no
+ * se cuenten eventos repetidos. Horizon se simula: no toca la red.
  * Crea un negocio, un local y un placement de prueba, y los borra al terminar.
  * Se niega a correr si DATABASE_URL no apunta a localhost.
  */
@@ -14,6 +15,9 @@ import { Prisma } from "src/generated/prisma/client";
 import { createAdBooking } from "src/lib/ads/booking";
 import { addDays, todayKey } from "src/lib/ads/days";
 import { listLiveAds } from "src/lib/ads/queries";
+import { loadAdminAdStats } from "src/lib/ads/stats";
+import { loadStrip } from "src/lib/ads/strip";
+import { recordAdEvents } from "src/lib/ads/tracking";
 import { createAdBookingSchema } from "src/lib/ads/schemas";
 import { settleAdBooking } from "src/lib/ads/settle";
 import prisma from "src/lib/db";
@@ -44,6 +48,9 @@ async function main() {
   });
   const est = await prisma.establishment.create({
     data: { admin_id: admin.user_id, name: `Local QA ${run}` },
+  });
+  const viewer = await prisma.user.create({
+    data: { name: `QA cliente ${run}`, type: "user", status: "active" },
   });
   const capped = await prisma.adPlacement.create({
     data: { code: `qa_cap_${run}`, name: "QA con límite", price_per_day: new Prisma.Decimal("1"), capacity_per_day: 3 },
@@ -118,11 +125,64 @@ async function main() {
       live(addDays(end, 1)),
     ]);
     check("Confirmadas dentro de sus fechas", before === 0 && first === 2 && last === 2 && after === 0, `antes ${before}, primer día ${first}, último día ${last}, después ${after} (2 confirmadas, ${N - 1} sin pagar)`);
+
+    // 7. Tarea 3: un anuncio confirmado vivo hoy y otro sin pagar en las mismas fechas.
+    const strip = await prisma.adPlacement.findUniqueOrThrow({ where: { code: "feed_sponsored_strip" } });
+    const liveRow = (key: string, status: string) =>
+      prisma.adBooking.create({
+        data: {
+          placement_id: strip.placement_id,
+          establishment_id: est.establishment_id,
+          admin_id: admin.user_id,
+          start_day: today,
+          end_day: today,
+          days: 1,
+          price_per_day: new Prisma.Decimal("1"),
+          amount: new Prisma.Decimal("1"),
+          title: `QA vivo ${key}`,
+          status,
+          hold_expires_at: new Date(Date.now() + 30 * 60_000),
+          idempotency_key: `qa-live-${run}-${key}`,
+          pay_confirmed_at: status === "confirmed" ? new Date() : null,
+        },
+      });
+    const liveAd = await liveRow("ok", "confirmed");
+    const unpaidAd = await liveRow("unpaid", "awaiting_payment");
+
+    const seen = await loadStrip("feed_sponsored_strip", viewer.user_id, 20);
+    const mine = seen.ads.map((a) => a.booking_id);
+    check("Tira: solo elegibles", mine.includes(liveAd.booking_id) && !mine.includes(unpaidAd.booking_id), `confirmada ${mine.includes(liveAd.booking_id) ? "sí" : "no"}, sin pagar ${mine.includes(unpaidAd.booking_id) ? "sí" : "no"}`);
+
+    // 8. N impresiones iguales a la vez → una fila; el clic cuenta aparte; lo no vigente se ignora.
+    const imp = { booking_id: liveAd.booking_id, type: "impression" as const };
+    const burst = await Promise.all(Array.from({ length: N }, () => recordAdEvents(viewer.user_id, [imp, imp])));
+    await recordAdEvents(viewer.user_id, [{ booking_id: liveAd.booking_id, type: "click" }]);
+    const ownView = await recordAdEvents(admin.user_id, [imp]);
+    const unpaid = await recordAdEvents(viewer.user_id, [{ booking_id: unpaidAd.booking_id, type: "impression" }]);
+    const rowsByType = await prisma.adEvent.groupBy({
+      by: ["type"],
+      where: { booking_id: liveAd.booking_id },
+      _count: { _all: true },
+    });
+    const n = (t: string) => rowsByType.find((r) => r.type === t)?._count._all ?? 0;
+    const recorded = burst.reduce((s, r) => s + r.recorded, 0);
+    check(
+      "Impresión × " + N * 2 + " a la vez",
+      n("impression") === 1 && n("click") === 1 && recorded === 1,
+      `${n("impression")} impresión, ${n("click")} clic en la base; ${recorded} guardada(s) entre ${N} peticiones`
+    );
+    check("No cuentan: propio negocio ni sin pagar", ownView.ignored === 1 && unpaid.ignored === 1, `propio ${ownView.ignored ? "ignorado" : "contado"}, sin pagar ${unpaid.ignored ? "ignorado" : "contado"}`);
+
+    const stats = await loadAdminAdStats(admin.user_id, { from: today, to: today });
+    const st = stats.bookings.find((x) => x.booking_id === liveAd.booking_id);
+    const pl = stats.placements.find((x) => x.placement_id === strip.placement_id);
+    check("Métricas por placement", st?.impressions === 1 && st.clicks === 1 && pl?.impressions === 1, `reserva ${st?.impressions}/${st?.clicks}, placement ${pl?.impressions}/${pl?.clicks}, CTR ${st?.ctr}`);
   } finally {
+    await prisma.adEvent.deleteMany({ where: { booking: { admin_id: admin.user_id } } });
     await prisma.adBooking.deleteMany({ where: { admin_id: admin.user_id } });
     await prisma.adPlacement.delete({ where: { placement_id: capped.placement_id } });
     await prisma.establishment.delete({ where: { establishment_id: est.establishment_id } });
-    await prisma.user.delete({ where: { user_id: admin.user_id } });
+    await prisma.user.deleteMany({ where: { user_id: { in: [admin.user_id, viewer.user_id] } } });
     await prisma.$disconnect();
   }
 
