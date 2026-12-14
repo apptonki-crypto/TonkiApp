@@ -617,6 +617,8 @@ model AdBooking {
   pay_memo         String?   @unique @db.VarChar(28)
   pay_tx_hash      String?   @unique @db.VarChar(64)
   pay_confirmed_at DateTime?
+  /// Campaign con el que se compró, si aplica. La cuota sigue siendo un pago aparte.
+  campaign_id      String?   @db.Char(36)
   created_at       DateTime  @default(now())
   updated_at       DateTime  @updatedAt
 
@@ -624,12 +626,14 @@ model AdBooking {
   establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
   admin         User          @relation(fields: [admin_id], references: [user_id])
   target_post   Post?         @relation(fields: [target_post_id], references: [post_id], onDelete: SetNull)
+  campaign      Campaign?     @relation(fields: [campaign_id], references: [campaign_id], onDelete: SetNull)
   events        AdEvent[]
 
   @@unique([admin_id, idempotency_key])
   @@index([placement_id, status, start_day, end_day])
   @@index([establishment_id, created_at(sort: Desc)])
   @@index([status, hold_expires_at])
+  @@index([campaign_id])
 }
 
 /// Impresión o clic. `dedupe_key` = sha256(booking + tipo + usuario + día): uno por usuario, anuncio y día.
@@ -685,6 +689,8 @@ model Campaign {
   closed_at            DateTime?
   approved_at          DateTime?
   approved_by_user_id  String?   @db.Char(36)
+  /// Llave del cliente al crear: un doble clic no crea dos campaigns.
+  idempotency_key      String?   @db.VarChar(64)
   created_at           DateTime  @default(now())
   updated_at           DateTime  @updatedAt
 
@@ -695,7 +701,10 @@ model Campaign {
   reconciliation CampaignReconciliation?
   snapshot       CampaignSnapshot?
   payouts        CampaignPayout[]
+  /// Anuncios comprados junto con el campaign: su cuota se paga aparte, nunca del presupuesto.
+  ad_bookings    AdBooking[]
 
+  @@unique([admin_id, idempotency_key])
   @@index([establishment_id, status])
   @@index([admin_id, created_at(sort: Desc)])
   @@index([status, end_day])

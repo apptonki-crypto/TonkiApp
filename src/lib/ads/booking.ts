@@ -29,7 +29,7 @@ export type CreateAdBookingResult =
   | { ok: true; created: boolean; booking: AdBookingView; intent: AdPaymentIntent | null }
   | { ok: false; status: number; error: string };
 
-type Deps = {
+export type AdBookingDeps = {
   now?: () => Date;
   checkDestination?: typeof checkDestinationAccount;
   readPayer?: typeof readPayerAccount;
@@ -58,7 +58,9 @@ const fail = (status: number, error: string) => ({ ok: false as const, status, e
 export async function createAdBooking(
   adminId: string,
   input: CreateAdBookingInput,
-  deps: Deps = {}
+  deps: AdBookingDeps = {},
+  /** `campaignId`: el anuncio se compra junto con un campaign. Solo se enlaza; se paga aparte. */
+  link: { campaignId?: string } = {}
 ): Promise<CreateAdBookingResult> {
   const now = (deps.now ?? (() => new Date()))();
 
@@ -150,6 +152,7 @@ export async function createAdBooking(
     pay_destination: destination,
     pay_network: network,
     pay_memo: createPaymentMemo(),
+    campaign_id: link.campaignId ?? null,
   };
 
   let row: BookingRow;
@@ -194,7 +197,7 @@ async function replay(
   input: CreateAdBookingInput,
   adminId: string,
   now: Date,
-  deps: Deps
+  deps: AdBookingDeps
 ): Promise<CreateAdBookingResult> {
   const same =
     row.placement.code === input.placement_code &&
@@ -219,7 +222,7 @@ async function intentWithFunds(
   row: BookingRow,
   payerAddress: string | null | undefined,
   now: Date,
-  deps: Deps
+  deps: AdBookingDeps
 ): Promise<AdPaymentIntent | null> {
   if (effectiveBookingStatus(row, now) !== AD_BOOKING_AWAITING) return null;
   const intent = intentFromBooking(row);

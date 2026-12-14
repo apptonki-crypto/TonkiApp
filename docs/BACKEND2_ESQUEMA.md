@@ -25,7 +25,7 @@ Si algún día se define `capacity_per_day`, la reserva bloquea la fila del plac
 
 | Tabla | Para qué | Garantías |
 |---|---|---|
-| `Campaign` | Campaña de un local: presupuesto (bucket USDC), emisor, fechas, reglas de pago. | La cuota del anuncio no vive aquí (es un `AdBooking`). Estados: `draft → awaiting_funding → active → closed → reconciled → pending_approval → approved → paid`, más `blocked` y `cancelled`. |
+| `Campaign` | Campaña de un local: presupuesto (bucket USDC), emisor, fechas, reglas de pago. | La cuota del anuncio no vive aquí (es un `AdBooking`). Estados: `draft → awaiting_funding → active → closed → reconciled → pending_approval → approved → paid`, más `blocked` y `cancelled`. `(admin_id, idempotency_key)` único (migración `20261214120000_backend2_campaign_create`); un anuncio comprado con el campaign se enlaza con `AdBooking.campaign_id`. |
 | `CampaignLedgerEntry` | Cada movimiento del campaign. | Solo se agregan filas. `idempotency_key` único. Una corrección es un `adjustment`. |
 | `CampaignReconciliation` | Principal, comisiones, rendimiento realizado y faltante al cierre. | Uno por campaign. `shortfall > 0` o retiro pendiente ⇒ `blocked`. |
 
