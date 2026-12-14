@@ -82,41 +82,7 @@ export async function runReactivationJob(
     });
 
     if (optIns.length > 0) {
-      const optInKeys = new Set(optIns.map((o) => `${o.user_id}|${o.establishment_id}`));
-      const userIds = [...new Set(optIns.map((o) => o.user_id))];
-      const estIds = [...new Set(optIns.map((o) => o.establishment_id))];
-
-      const checkIns = await prisma.establishmentCheckIn.groupBy({
-        by: ["user_id", "establishment_id"],
-        where: { user_id: { in: userIds }, establishment_id: { in: estIds } },
-        _max: { day: true },
-      });
-      const charges = await prisma.$queryRaw<LastAtRow[]>(Prisma.sql`
-        SELECT claimed_by_user_id AS user_id, establishment_id,
-               MAX(COALESCE(pay_confirmed_at, updated_at)) AS last_at
-        FROM \`Charge\`
-        WHERE status = 'credited'
-          AND claimed_by_user_id IN (${Prisma.join(userIds)})
-          AND establishment_id IN (${Prisma.join(estIds)})
-        GROUP BY claimed_by_user_id, establishment_id`);
-
-      const rows: LastVisit[] = [];
-      for (const c of checkIns) {
-        if (c._max.day) {
-          rows.push({ user_id: c.user_id, establishment_id: c.establishment_id, last_visit_day: c._max.day });
-        }
-      }
-      for (const c of charges) {
-        if (c.last_at) {
-          rows.push({
-            user_id: c.user_id,
-            establishment_id: c.establishment_id,
-            last_visit_day: visitDayKey(new Date(c.last_at)),
-          });
-        }
-      }
-      // El IN cruzado trae combinaciones sin opt-in: se descartan.
-      const lastVisits = mergeLastVisits(rows).filter((v) => optInKeys.has(`${v.user_id}|${v.establishment_id}`));
+      const lastVisits = await loadLastVisits(optIns);
       stats.checked = lastVisits.length;
 
       const byGap = pickReactivationCandidates({
@@ -176,6 +142,62 @@ export async function runReactivationJob(
       .catch((e: unknown) => console.error("[reactivation] no se pudo marcar failed", e));
     throw error;
   }
+}
+
+/** Usuarios por consulta: muy por debajo del límite de parámetros de MySQL (65 535). */
+const USER_CHUNK = 1000;
+
+/**
+ * Última visita de cada par (cliente, tienda) con opt-in. Consulta tienda por tienda y en
+ * bloques de usuarios: no cruza todos los usuarios con todas las tiendas (eso leía pares sin
+ * opt-in) y ninguna consulta crece sin límite.
+ */
+async function loadLastVisits(
+  optIns: { user_id: string; establishment_id: string }[]
+): Promise<LastVisit[]> {
+  const usersByEst = new Map<string, string[]>();
+  for (const o of optIns) {
+    const list = usersByEst.get(o.establishment_id);
+    if (list) list.push(o.user_id);
+    else usersByEst.set(o.establishment_id, [o.user_id]);
+  }
+
+  const rows: LastVisit[] = [];
+  for (const [establishmentId, users] of usersByEst) {
+    for (let i = 0; i < users.length; i += USER_CHUNK) {
+      const chunk = users.slice(i, i + USER_CHUNK);
+      const [checkIns, charges] = await Promise.all([
+        prisma.establishmentCheckIn.groupBy({
+          by: ["user_id", "establishment_id"],
+          where: { establishment_id: establishmentId, user_id: { in: chunk } },
+          _max: { day: true },
+        }),
+        prisma.$queryRaw<LastAtRow[]>(Prisma.sql`
+          SELECT claimed_by_user_id AS user_id, establishment_id,
+                 MAX(COALESCE(pay_confirmed_at, updated_at)) AS last_at
+          FROM \`Charge\`
+          WHERE status = 'credited'
+            AND establishment_id = ${establishmentId}
+            AND claimed_by_user_id IN (${Prisma.join(chunk)})
+          GROUP BY claimed_by_user_id, establishment_id`),
+      ]);
+      for (const c of checkIns) {
+        if (c._max.day) {
+          rows.push({ user_id: c.user_id, establishment_id: c.establishment_id, last_visit_day: c._max.day });
+        }
+      }
+      for (const c of charges) {
+        if (c.last_at) {
+          rows.push({
+            user_id: c.user_id,
+            establishment_id: c.establishment_id,
+            last_visit_day: visitDayKey(new Date(c.last_at)),
+          });
+        }
+      }
+    }
+  }
+  return mergeLastVisits(rows);
 }
 
 async function issueForCandidate(
