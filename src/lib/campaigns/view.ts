@@ -25,6 +25,22 @@ export const campaignSelect = {
     where: { kind: LEDGER_DEPOSIT, status: LEDGER_CONFIRMED },
     select: { amount: true, asset_code: true, asset_issuer: true },
   },
+  blocked_reason: true,
+  reconciliation: {
+    select: {
+      principal: true,
+      fees: true,
+      realized_yield: true,
+      expected_amount: true,
+      actual_amount: true,
+      shortfall: true,
+      net_yield: true,
+      has_pending_withdraw: true,
+      status: true,
+      reason: true,
+      computed_at: true,
+    },
+  },
   ad_bookings: {
     select: {
       booking_id: true,
@@ -66,6 +82,22 @@ export type CampaignView = {
     };
     ad_fees: { booking_id: string; start_day: string; end_day: string; amount: string; asset_code: string; status: string }[];
   };
+  /** Motivo si quedó `blocked` (faltante o retiro pendiente, entre otros). */
+  blocked_reason: string | null;
+  /** Resultado de la última conciliación; nulo si aún no se concilia. */
+  reconciliation: {
+    principal: string;
+    fees: string;
+    realized_yield: string;
+    expected_amount: string;
+    actual_amount: string;
+    shortfall: string;
+    net_yield: string;
+    has_pending_withdraw: boolean;
+    status: string;
+    reason: string | null;
+    computed_at: string;
+  } | null;
   created_at: string;
 };
 
@@ -105,6 +137,22 @@ export function toCampaignView(row: CampaignRow, now: Date): CampaignView {
         status: b.status === AD_BOOKING_CONFIRMED ? b.status : effectiveBookingStatus(b, now),
       })),
     },
+    blocked_reason: row.blocked_reason,
+    reconciliation: row.reconciliation
+      ? {
+          principal: row.reconciliation.principal.toFixed(7),
+          fees: row.reconciliation.fees.toFixed(7),
+          realized_yield: row.reconciliation.realized_yield.toFixed(7),
+          expected_amount: row.reconciliation.expected_amount.toFixed(7),
+          actual_amount: row.reconciliation.actual_amount.toFixed(7),
+          shortfall: row.reconciliation.shortfall.toFixed(7),
+          net_yield: row.reconciliation.net_yield.toFixed(7),
+          has_pending_withdraw: row.reconciliation.has_pending_withdraw,
+          status: row.reconciliation.status,
+          reason: row.reconciliation.reason,
+          computed_at: row.reconciliation.computed_at.toISOString(),
+        }
+      : null,
     created_at: row.created_at.toISOString(),
   };
 }

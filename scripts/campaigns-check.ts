@@ -10,8 +10,11 @@ import { randomUUID } from "node:crypto";
 
 import { addDays, todayKey } from "src/lib/ads/days";
 import { createCampaign } from "src/lib/campaigns/create";
+import { assertCampaignPayable } from "src/lib/campaigns/payable";
+import { reconcileCampaign } from "src/lib/campaigns/reconcile";
 import { createCampaignSchema } from "src/lib/campaigns/schemas";
 import prisma from "src/lib/db";
+import { Prisma } from "src/generated/prisma/client";
 
 const url = process.env.DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url)) {
@@ -87,7 +90,81 @@ async function main() {
       ads.length === 1 && camp?.budget_amount.toFixed(7) === "250.5000000" && ledger === 0 && ads[0].pay_asset_code !== camp?.asset_code,
       `${ads.length} anuncio(s) de ${ads[0]?.amount.toFixed(7)} ${ads[0]?.pay_asset_code}; presupuesto ${camp?.budget_amount.toFixed(7)} ${camp?.asset_code}; ${ledger} movimientos en el ledger`
     );
+
+    // Se marca el campaign como terminado directamente (bypass de validación, es prueba).
+    await prisma.campaign.update({
+      where: { campaign_id: campId },
+      data: { status: "active", end_day: addDays(today, -1), start_day: addDays(today, -11) },
+    });
+    const entry = (kind: string, amount: string, status: string, key: string) => ({
+      campaign_id: campId,
+      kind,
+      amount: new Prisma.Decimal(amount),
+      asset_code: "USDC",
+      asset_issuer: ISSUER,
+      network: "testnet",
+      status,
+      idempotency_key: `qa-led-${key}-${run}`,
+    });
+
+    // 5. Conciliación cuadra.
+    await prisma.campaignLedgerEntry.createMany({
+      data: [
+        entry("deposit", "250.5", "confirmed", "dep"),
+        entry("supply", "-250.5", "confirmed", "sup"),
+        entry("withdraw", "260.5", "confirmed", "wd"),
+        entry("fee", "-2", "confirmed", "fee"),
+        entry("realized_yield", "10", "confirmed", "ry"),
+      ],
+    });
+    const ok5 = await reconcileCampaign(campId);
+    const pay5 = await assertCampaignPayable(campId);
+    check(
+      "Conciliación cuadra",
+      ok5.ok &&
+        ok5.reconciliation.status === "ok" &&
+        ok5.campaign_status === "reconciled" &&
+        ok5.reconciliation.shortfall === "0.0000000" &&
+        ok5.reconciliation.net_yield === "8.0000000" &&
+        pay5.ok,
+      ok5.ok
+        ? `${ok5.reconciliation.status}/${ok5.campaign_status}, faltante ${ok5.reconciliation.shortfall}, rendimiento neto ${ok5.reconciliation.net_yield}, pagable ${pay5.ok}`
+        : `${ok5.status} ${ok5.error}`
+    );
+
+    // 6. Faltante bloquea el pago.
+    await prisma.campaignLedgerEntry.create({ data: entry("realized_yield", "5", "confirmed", "extra") });
+    const r6 = await reconcileCampaign(campId);
+    const pay6 = await assertCampaignPayable(campId);
+    check(
+      "Faltante bloquea el pago",
+      r6.ok && r6.reconciliation.status === "blocked" && r6.campaign_status === "blocked" && !pay6.ok && pay6.status === 409,
+      r6.ok ? `${r6.reconciliation.status}/${r6.campaign_status}, faltante ${r6.reconciliation.shortfall}, pago ${pay6.ok ? "permitido" : pay6.status}` : `${r6.status} ${r6.error}`
+    );
+
+    // 7. Retiro pendiente bloquea.
+    await prisma.campaignLedgerEntry.deleteMany({ where: { idempotency_key: `qa-led-extra-${run}` } });
+    await prisma.campaignLedgerEntry.create({ data: entry("withdraw", "1", "pending", "wdp") });
+    const r7 = await reconcileCampaign(campId);
+    const pay7 = await assertCampaignPayable(campId);
+    check(
+      "Retiro pendiente bloquea",
+      r7.ok && r7.reconciliation.status === "blocked" && /retiro pendiente/i.test(r7.reconciliation.reason ?? "") && !pay7.ok && pay7.status === 409,
+      r7.ok ? `${r7.reconciliation.status}, motivo "${r7.reconciliation.reason}", pago ${pay7.ok ? "permitido" : pay7.status}` : `${r7.status} ${r7.error}`
+    );
+
+    // 8. Concurrencia: N conciliaciones a la vez → una sola fila de conciliación.
+    await prisma.campaignLedgerEntry.deleteMany({ where: { idempotency_key: `qa-led-wdp-${run}` } });
+    const conc = await Promise.all(Array.from({ length: N }, () => reconcileCampaign(campId)));
+    const recRows = await prisma.campaignReconciliation.count({ where: { campaign_id: campId } });
+    check(
+      `Conciliar × ${N}`,
+      conc.every((r) => r.ok) && recRows === 1,
+      `${conc.filter((r) => r.ok).length}/${N} ok, ${recRows} fila(s) de conciliación`
+    );
   } finally {
+    await prisma.campaignReconciliation.deleteMany({ where: { campaign: { admin_id: admin.user_id } } });
+    await prisma.campaignLedgerEntry.deleteMany({ where: { campaign: { admin_id: admin.user_id } } });
     await prisma.adBooking.deleteMany({ where: { admin_id: admin.user_id } });
     await prisma.campaign.deleteMany({ where: { admin_id: admin.user_id } });
     await prisma.establishment.delete({ where: { establishment_id: est.establishment_id } });

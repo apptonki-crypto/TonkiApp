@@ -26,6 +26,8 @@ const base = {
   idempotency_key: "k",
   created_at: NOW,
   establishment: { name: "Local" },
+  blocked_reason: null,
+  reconciliation: null,
   ad_bookings: [],
 } as unknown as CampaignRow;
 
@@ -72,5 +74,32 @@ describe("toCampaignView: fondeo", () => {
       NOW
     );
     expect(v.funding.ad_fees[0].status).toBe("expired");
+  });
+
+  it("muestra la última conciliación con montos de 7 decimales", () => {
+    const v = toCampaignView(
+      {
+        ...base,
+        ledger_entries: [],
+        status: "blocked",
+        blocked_reason: "Hay un retiro pendiente de Blend.",
+        reconciliation: {
+          principal: d("100"),
+          fees: d("1"),
+          realized_yield: d("5"),
+          expected_amount: d("104"),
+          actual_amount: d("99"),
+          shortfall: d("5"),
+          net_yield: d("4"),
+          has_pending_withdraw: true,
+          status: "blocked",
+          reason: "Hay un retiro pendiente de Blend.",
+          computed_at: NOW,
+        },
+      } as CampaignRow,
+      NOW
+    );
+    expect(v.blocked_reason).toBe("Hay un retiro pendiente de Blend.");
+    expect(v.reconciliation).toMatchObject({ shortfall: "5.0000000", net_yield: "4.0000000", status: "blocked" });
   });
 });

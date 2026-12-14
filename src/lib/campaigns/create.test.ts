@@ -49,6 +49,8 @@ function row(over: Record<string, unknown> = {}) {
     idempotency_key: "camp-abc-123",
     created_at: NOW,
     establishment: { name: "Local 1" },
+    blocked_reason: null,
+    reconciliation: null,
     ledger_entries: [],
     ad_bookings: [],
     ...over,

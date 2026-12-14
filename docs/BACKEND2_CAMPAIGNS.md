@@ -67,7 +67,71 @@ OK   Otro emisor rechazado: 400
 OK   Cuota del anuncio aparte: 1 anuncio(s) de 3.0000000 XLM; presupuesto 250.5000000 USDC; 0 movimientos en el ledger
 ```
 
-## Pendiente
+## Tarea 5: conciliación del ledger
+
+Al terminar un campaign (`end_day` ya pasó, hora CDMX) se concilia su ledger contra lo que debería haber. Lógica en `src/lib/campaigns/reconcile-math.ts` (cálculo puro), `reconcile.ts` (BD) y `payable.ts` (guard del pago).
+
+### Endpoints
+
+| Ruta | Quién | Qué hace |
+|---|---|---|
+| `POST /api/admin/campaigns/[campaignId]/reconcile` | Negocio con membresía | Concilia uno de sus campaigns. Se puede repetir: con el mismo ledger da el mismo resultado, y un `blocked` corregido pasa a `reconciled` |
+| `GET` o `POST /api/internal/campaigns/reconcile` | Job (`Authorization: Bearer $CRON_SECRET`) | Concilia los `active`/`closed` que ya terminaron, hasta 200 por corrida, uno por uno. Responde `checked`, `reconciled`, `blocked`, `failed`. Sin `CRON_SECRET` responde 503 |
+
+`GET /api/admin/campaigns/[id]` ahora incluye `reconciliation` y `blocked_reason`.
+
+### Cálculo
+
+Solo cuentan las filas `confirmed` del mismo USDC y emisor del campaign. Signo: + entra a la wallet de Tonki del campaign, − sale. `realized_yield` lo escribe Backend 1 y es un dato, no un movimiento.
+
+| Concepto | Fórmula |
+|---|---|
+| principal | Σ deposit |
+| fees | Σ \|fee\| |
+| realized_yield | Σ realized_yield (con signo) |
+| actual_amount | principal − Σ\|supply\| + Σ\|withdraw\| − fees + ajustes |
+| expected_amount | principal + realized_yield − fees + ajustes |
+| shortfall | max(0, expected − actual) |
+| net_yield | realized_yield − fees |
+
+Ejemplo: depósito 100, supply −100, withdraw +105, fee −1, rendimiento +5 → actual 104 = expected 104, faltante 0, rendimiento neto 4.
+
+### Qué bloquea (`status = blocked`, motivo en `blocked_reason`)
+
+1. Un retiro de Blend pendiente.
+2. Faltante (`shortfall > 0`), por ejemplo dinero que sigue en Blend o rendimiento reportado que no llegó.
+3. Sin depósitos confirmados.
+4. Movimientos en otro activo o emisor.
+5. Un depósito con monto negativo.
+6. Pagos registrados antes de conciliar.
+
+Un excedente no bloquea.
+
+### Faltante o retiro pendiente bloquea el pago
+
+`assertCampaignPayable(campaignId)` es el guard que el pago (tarea 6) debe llamar antes de crear o enviar payouts. Responde 409 si falta conciliar, si la conciliación está bloqueada, tiene faltante o retiro pendiente, si **en ese momento** hay un retiro pendiente en el ledger, o si el campaign no está en `reconciled`, `pending_approval` o `approved`.
+
+### Concurrencia
+
+Cada conciliación corre en una transacción con `SELECT ... FOR UPDATE` sobre el campaign y guarda con `upsert` (un registro por campaign).
+
+### Pruebas (14 de diciembre)
+
+`npm run campaigns:check` agrega 4 comprobaciones contra MySQL local:
+
+```
+OK   Conciliación cuadra: ok/reconciled, faltante 0.0000000, rendimiento neto 8.0000000, pagable true
+OK   Faltante bloquea el pago: blocked/blocked, faltante 5.0000000, pago 409
+OK   Retiro pendiente bloquea: blocked, motivo "Hay un retiro pendiente de Blend.", pago 409
+OK   Conciliar × 20: 20/20 ok, 1 fila(s) de conciliación
+```
+
+### Pendiente
+
+- Programar el job (`CRON_SECRET`) en el servidor.
+- Que Backend 1 escriba las filas `supply`, `withdraw`, `fee` y `realized_yield` con la convención de signo de arriba.
+
+## Pendiente (tarea 4)
 
 - Depositar el presupuesto (pasar a `active`) es del flujo de fondeo y Blend (Backend 1).
 - Confirmar si crear campaigns debe exigir membresía.
