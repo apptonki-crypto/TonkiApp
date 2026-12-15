@@ -13,7 +13,10 @@
     "db:seed": "prisma db seed",
     "db:reset": "prisma migrate reset",
     "chain:migrate": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/migrate-dynamics-to-chain.ts --",
-    "chain:smoke": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/chain-smoke.ts"
+    "chain:smoke": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/chain-smoke.ts",
+    "ads:concurrency": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/ads-concurrency.ts",
+    "campaigns:check": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/campaigns-check.ts",
+    "coupons:check": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/coupons-check.ts"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"
