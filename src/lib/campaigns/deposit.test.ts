@@ -5,7 +5,7 @@ import { Prisma } from "src/generated/prisma/client";
 const tx = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
   campaignLedgerEntry: { create: vi.fn(), aggregate: vi.fn() },
-  campaign: { updateMany: vi.fn() },
+  campaign: { updateMany: vi.fn(), findUnique: vi.fn() },
 }));
 const prismaMock = vi.hoisted(() => ({
   campaign: { findFirst: vi.fn(), findUnique: vi.fn() },
@@ -69,6 +69,7 @@ describe("recordCampaignDeposit", () => {
     });
     tx.campaignLedgerEntry.aggregate.mockImplementation(async () => ({ _sum: { amount: deposited } }));
     tx.campaign.updateMany.mockResolvedValue({ count: 1 });
+    tx.campaign.findUnique.mockResolvedValue({ status: "awaiting_funding" });
     verify.mockResolvedValue({ ok: true, paid: D("40") });
   });
 
@@ -144,6 +145,15 @@ describe("recordCampaignDeposit", () => {
   it("solo filtra por negocio cuando hay adminId (el job pasa null)", async () => {
     await recordCampaignDeposit(null, "cmp-1", HASH, deps);
     expect(prismaMock.campaign.findFirst.mock.calls[0][0].where).toEqual({ campaign_id: "cmp-1" });
+  });
+
+  it("la conciliación lo cerró mientras se verificaba: 409 y no toca el ledger", async () => {
+    tx.campaign.findUnique.mockResolvedValue({ status: "reconciled" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await recordCampaignDeposit("negocio-1", "cmp-1", HASH, deps)).toMatchObject({ ok: false, status: 409 });
+    expect(verify).toHaveBeenCalled();
+    expect(tx.campaignLedgerEntry.create).not.toHaveBeenCalled();
+    expect(err).toHaveBeenCalled();
   });
 
   it("campaign cerrado no acepta depósitos", async () => {

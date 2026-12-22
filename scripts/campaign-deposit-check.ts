@@ -167,6 +167,19 @@ async function main() {
     const total = await prisma.campaignLedgerEntry.count({ where: { campaign: { admin_id: admin.user_id } } });
     check("Job repetido", again.recorded === 0 && total === 3, `nuevos ${again.recorded}, filas totales ${total}`);
 
+    // 8. Dinero con el memo de un campaign cancelado: no entra al ledger y el job avisa.
+    const c3 = await mk("c");
+    await prisma.campaign.update({ where: { campaign_id: c3 }, data: { status: "cancelled" } });
+    const h8 = await pay(merchant, tonki.publicKey(), "7", campaignDepositMemo(c3));
+    const r8 = await recordCampaignDeposit(admin.user_id, c3, h8, deps);
+    const scan8 = await scanCampaignDeposits(deps);
+    const rowsC3 = await prisma.campaignLedgerEntry.count({ where: { campaign_id: c3 } });
+    check(
+      "Campaign cancelado: sin ledger, job avisa",
+      !r8.ok && r8.status === 409 && rowsC3 === 0 && scan8.unmatched >= 1,
+      `${r8.ok ? "aceptado" : r8.status}, filas ${rowsC3}, sin campaign abierto ${scan8.unmatched}`
+    );
+
     console.log(`\nexplorer: https://stellar.expert/explorer/testnet/account/${tonki.publicKey()}`);
   } finally {
     await prisma.campaignLedgerEntry.deleteMany({ where: { campaign: { admin_id: admin.user_id } } });

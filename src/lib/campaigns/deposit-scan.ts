@@ -25,6 +25,8 @@ type HorizonPayment = {
 export type DepositScanResult = {
   scanned: number;
   matched: number;
+  /** Pagos con memo `cmp-` que no son de ningún campaign que acepte fondeo: revisar a mano. */
+  unmatched: number;
   recorded: number;
   already: number;
   failed: number;
@@ -63,7 +65,7 @@ export async function scanCampaignDeposits(deps: ScanDeps = {}): Promise<Deposit
     `${horizon}/accounts/${encodeURIComponent(wallet)}/payments?order=desc&limit=${DEPOSIT_SCAN_LIMIT}&join=transactions`,
     { headers: { accept: "application/json" }, cache: "no-store" }
   );
-  if (res.status === 404) return { scanned: 0, matched: 0, recorded: 0, already: 0, failed: 0 };
+  if (res.status === 404) return { scanned: 0, matched: 0, unmatched: 0, recorded: 0, already: 0, failed: 0 };
   if (!res.ok) throw new Error(`Horizon respondió ${res.status}`);
   const body = (await res.json()) as { _embedded?: { records?: HorizonPayment[] } };
   const payments = body._embedded?.records ?? [];
@@ -73,6 +75,7 @@ export async function scanCampaignDeposits(deps: ScanDeps = {}): Promise<Deposit
 
   // Una transacción puede traer varios pagos: se registra una vez.
   const candidates = new Map<string, string>();
+  const unmatched = new Set<string>();
   for (const p of payments) {
     if (p.type !== "payment" || p.to !== wallet || p.asset_type === "native") continue;
     if (p.transaction?.successful === false || p.transaction?.memo_type !== "text") continue;
@@ -80,9 +83,21 @@ export async function scanCampaignDeposits(deps: ScanDeps = {}): Promise<Deposit
     if (!memo.startsWith(CAMPAIGN_DEPOSIT_MEMO_PREFIX) || !p.transaction_hash) continue;
     const campaignId = byMemo.get(memo);
     if (campaignId) candidates.set(p.transaction_hash, campaignId);
+    else unmatched.add(p.transaction_hash);
   }
 
-  const result: DepositScanResult = { scanned: payments.length, matched: candidates.size, recorded: 0, already: 0, failed: 0 };
+  for (const hash of unmatched) {
+    // El dinero llegó, pero el memo no es de un campaign abierto (cerrado, cancelado o desconocido).
+    console.warn(`[campaigns-deposits] ${hash}: memo de campaign que no acepta fondeo; revisar y devolver`);
+  }
+  const result: DepositScanResult = {
+    scanned: payments.length,
+    matched: candidates.size,
+    unmatched: unmatched.size,
+    recorded: 0,
+    already: 0,
+    failed: 0,
+  };
   const record = deps.record ?? recordCampaignDeposit;
   for (const [hash, campaignId] of candidates) {
     try {
