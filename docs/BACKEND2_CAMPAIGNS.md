@@ -193,5 +193,5 @@ OK   Alteración detectada: 409 Distribución no autorizada: los elegibles no co
 
 ## Pendiente (tarea 4)
 
-- Depositar el presupuesto (pasar a `active`) es del flujo de fondeo y Blend (Backend 1).
+- Depositar el presupuesto (pasar a `active`): hecho en la tarjeta #3, ver [`CAMPAIGN_FONDEO.md`](./CAMPAIGN_FONDEO.md). El supply a Blend sigue pendiente (tarjeta #4).
 - Confirmar si crear campaigns debe exigir membresía.
