@@ -49,7 +49,7 @@ describe("scanCampaignDeposits", () => {
       record,
       listCampaignIds: async () => ["cmp-a", "cmp-b"],
     });
-    expect(r).toEqual({ scanned: 7, matched: 1, recorded: 1, already: 0, failed: 0 });
+    expect(r).toEqual({ scanned: 7, matched: 1, unmatched: 1, recorded: 1, already: 0, failed: 0 });
     expect(record).toHaveBeenCalledTimes(1);
     expect(record).toHaveBeenCalledWith(null, "cmp-a", H1, { wallet: WALLET });
     expect(String(fetchImpl.mock.calls[0][0])).toContain(`/accounts/${WALLET}/payments?order=desc&limit=200&join=transactions`);

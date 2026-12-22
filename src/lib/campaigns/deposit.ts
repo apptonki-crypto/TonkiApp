@@ -233,10 +233,17 @@ export async function recordCampaignDeposit(
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
+    const written = await prisma.$transaction(async (tx) => {
       // Dos depósitos a la vez se forman en fila: el segundo ya ve el primero al sumar,
       // así que un campaign cubierto nunca se queda en awaiting_funding.
       await tx.$queryRaw`SELECT campaign_id FROM Campaign WHERE campaign_id = ${campaign.campaign_id} FOR UPDATE`;
+      // La conciliación toma el mismo candado. Mientras se verificaba en Horizon pudo cerrar el
+      // campaign: un depósito nunca entra a un ledger ya conciliado.
+      const current = await tx.campaign.findUnique({
+        where: { campaign_id: campaign.campaign_id },
+        select: { status: true },
+      });
+      if (!current || !(CAMPAIGN_DEPOSITABLE as readonly string[]).includes(current.status)) return false;
       await tx.campaignLedgerEntry.create({
         data: {
           campaign_id: campaign.campaign_id,
@@ -259,7 +266,12 @@ export async function recordCampaignDeposit(
           data: { status: CAMPAIGN_ACTIVE },
         });
       }
+      return true;
     });
+    if (!written) {
+      console.error(`[campaigns-deposits] ${hash} llegó a ${campaign.campaign_id} cuando ya no aceptaba depósitos`);
+      return { ok: false, status: 409, error: "Este campaign ya no acepta depósitos." };
+    }
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       // Otra detección de la misma transacción ganó la carrera.
