@@ -57,6 +57,20 @@ model User {
   check_ins                EstablishmentCheckIn[]
   prize_redemptions        PrizeRedemption[]
   memberships              Membership[]
+
+  // Backend 2: anuncios, campaigns y cupones.
+  ad_bookings               AdBooking[]
+  ad_events                 AdEvent[]
+  campaigns_created         Campaign[]              @relation("CampaignAdmin")
+  campaigns_approved        Campaign[]              @relation("CampaignApprover")
+  snapshots_approved        CampaignSnapshot[]      @relation("SnapshotApprover")
+  campaign_snapshot_entries CampaignSnapshotEntry[]
+  campaign_payouts          CampaignPayout[]
+  promo_opt_ins             PromoOptIn[]
+  inactivity_episodes       InactivityEpisode[]
+  coupons                   Coupon[]                @relation("CouponOwner")
+  coupons_redeemed          Coupon[]                @relation("CouponRedeemer")
+  inbox_messages            InboxMessage[]
 }
 
 model AuthIdentity {
@@ -93,6 +107,7 @@ model Post {
   attachments PostAttachment[]
   dynamics    PostDynamic[]
   views       PostView[]
+  ad_bookings AdBooking[]
 
   @@index([created_at(sort: Desc), post_id(sort: Asc)])
   @@index([author_id, created_at(sort: Desc), post_id(sort: Asc)])
@@ -153,6 +168,14 @@ model Establishment {
   staff_invites StaffInvite[]
   check_ins     EstablishmentCheckIn[]
   prize_redemptions PrizeRedemption[]
+
+  // Backend 2: anuncios, campaigns y cupones. La "tienda" es este local.
+  ad_bookings         AdBooking[]
+  ad_events           AdEvent[]
+  campaigns           Campaign[]
+  promo_opt_ins       PromoOptIn[]
+  inactivity_episodes InactivityEpisode[]
+  coupons             Coupon[]
 }
 
 /// Visita registrada al escanear el QR de presentación. Una por cliente, negocio y día (hora de CDMX).
@@ -532,4 +555,369 @@ model Membership {
   admin User @relation(fields: [admin_id], references: [user_id])
 
   @@index([admin_id, pay_status])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Backend 2 · Anuncios, ledger, loyalty y cupones.
+// Diseño: docs/BACKEND2_ESQUEMA.md. Todo es de un local (Establishment); el admin autoriza.
+// Días locales = CHAR(10) YYYY-MM-DD en America/Mexico_City. Cripto = Decimal(20, 7).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Espacio donde se muestra un anuncio. La tira patrocinada del feed es `feed_sponsored_strip`.
+model AdPlacement {
+  placement_id       String   @id @default(uuid()) @db.Char(36)
+  code               String   @unique @db.VarChar(40)
+  name               String   @db.VarChar(100)
+  /// Precio por día. Configurable: todavía no hay precio fijo.
+  price_per_day      Decimal  @db.Decimal(20, 7)
+  /// XLM en testnet (crédito de prueba).
+  price_asset_code   String   @default("XLM") @db.VarChar(12)
+  /// Nulo en XLM nativo.
+  price_asset_issuer String?  @db.VarChar(56)
+  /// Nulo = sin límite (caben tantos anuncios como se paguen).
+  capacity_per_day   Int?
+  active             Boolean  @default(true)
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
+
+  bookings AdBooking[]
+  events   AdEvent[]
+}
+
+/// Reserva de un placement por fechas para un local. Se paga en XLM como la membresía (intent → Horizon).
+/// Sin pagar o vencida no se muestra. `pay_tx_hash` único: un pago no confirma dos reservas.
+model AdBooking {
+  booking_id       String    @id @default(uuid()) @db.Char(36)
+  placement_id     String    @db.Char(36)
+  establishment_id String    @db.Char(36)
+  admin_id         String    @db.Char(36)
+  /// Primer y último día (inclusive), YYYY-MM-DD CDMX.
+  start_day        String    @db.Char(10)
+  end_day          String    @db.Char(10)
+  days             Int
+  /// Precio congelado al reservar.
+  price_per_day    Decimal   @db.Decimal(20, 7)
+  amount           Decimal   @db.Decimal(20, 7)
+  /// establishment | post: el anuncio abre el perfil del local o una oferta.
+  target_type      String    @default("establishment") @db.VarChar(20)
+  target_post_id   String?   @db.Char(36)
+  title            String    @db.VarChar(150)
+  image_url        String?   @db.VarChar(2048)
+  /// awaiting_payment | confirmed | expired | cancelled. Solo confirmed entra a la rotación.
+  status           String    @default("awaiting_payment") @db.VarChar(20)
+  /// Una reserva sin pagar deja de contar a esta hora.
+  hold_expires_at  DateTime
+  /// La manda el cliente; único por admin para que un reintento no cree otra reserva.
+  idempotency_key  String    @db.VarChar(64)
+  pay_asset_code   String?   @db.VarChar(12)
+  pay_asset_issuer String?   @db.VarChar(56)
+  pay_amount       Decimal?  @db.Decimal(20, 7)
+  pay_destination  String?   @db.VarChar(56)
+  pay_network      String?   @db.VarChar(10)
+  pay_memo         String?   @unique @db.VarChar(28)
+  pay_tx_hash      String?   @unique @db.VarChar(64)
+  pay_confirmed_at DateTime?
+  /// Campaign con el que se compró, si aplica. La cuota sigue siendo un pago aparte.
+  campaign_id      String?   @db.Char(36)
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+
+  placement     AdPlacement   @relation(fields: [placement_id], references: [placement_id])
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+  admin         User          @relation(fields: [admin_id], references: [user_id])
+  target_post   Post?         @relation(fields: [target_post_id], references: [post_id], onDelete: SetNull)
+  campaign      Campaign?     @relation(fields: [campaign_id], references: [campaign_id], onDelete: SetNull)
+  events        AdEvent[]
+
+  @@unique([admin_id, idempotency_key])
+  @@index([placement_id, status, start_day, end_day])
+  @@index([establishment_id, created_at(sort: Desc)])
+  @@index([status, hold_expires_at])
+  @@index([campaign_id])
+}
+
+/// Impresión o clic. `dedupe_key` = sha256(booking + tipo + usuario + día): uno por usuario, anuncio y día.
+model AdEvent {
+  event_id         String   @id @default(uuid()) @db.Char(36)
+  booking_id       String   @db.Char(36)
+  placement_id     String   @db.Char(36)
+  establishment_id String   @db.Char(36)
+  /// impression | click
+  type             String   @db.VarChar(20)
+  user_id          String   @db.Char(36)
+  /// YYYY-MM-DD CDMX.
+  day              String   @db.Char(10)
+  dedupe_key       String   @unique @db.Char(64)
+  created_at       DateTime @default(now())
+
+  booking       AdBooking     @relation(fields: [booking_id], references: [booking_id])
+  placement     AdPlacement   @relation(fields: [placement_id], references: [placement_id])
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+  user          User          @relation(fields: [user_id], references: [user_id])
+
+  @@index([booking_id, type, day])
+  @@index([placement_id, type, day])
+  @@index([user_id])
+}
+
+/// Campaña de lealtad de un local con su bucket de USDC de recompensas.
+/// La cuota del anuncio no vive aquí: es un AdBooking con su propio pago.
+model Campaign {
+  campaign_id          String    @id @default(uuid()) @db.Char(36)
+  establishment_id     String    @db.Char(36)
+  admin_id             String    @db.Char(36)
+  name                 String    @db.VarChar(150)
+  /// Bucket de recompensas.
+  budget_amount        Decimal   @db.Decimal(20, 7)
+  asset_code           String    @default("USDC") @db.VarChar(12)
+  /// Emisor del asset: evita aceptar un USDC que no es el correcto.
+  asset_issuer         String    @db.VarChar(56)
+  network              String    @default("testnet") @db.VarChar(10)
+  start_day            String    @db.Char(10)
+  end_day              String    @db.Char(10)
+  /// tonkis | visits | spent (mismo criterio que el airdrop).
+  criteria             String    @default("visits") @db.VarChar(20)
+  max_winners          Int
+  min_qualified_visits Int       @default(1)
+  /// A dónde va el rendimiento neto positivo.
+  merchant_wallet      String    @db.VarChar(56)
+  /// draft | awaiting_funding | active | closed | reconciled | pending_approval | approved | paid | blocked | cancelled
+  status               String    @default("draft") @db.VarChar(20)
+  blocked_reason       String?   @db.VarChar(255)
+  blend_pool_id        String?   @db.VarChar(64)
+  blend_position_id    String?   @db.VarChar(64)
+  closed_at            DateTime?
+  approved_at          DateTime?
+  approved_by_user_id  String?   @db.Char(36)
+  /// Llave del cliente al crear: un doble clic no crea dos campaigns.
+  idempotency_key      String?   @db.VarChar(64)
+  created_at           DateTime  @default(now())
+  updated_at           DateTime  @updatedAt
+
+  establishment  Establishment           @relation(fields: [establishment_id], references: [establishment_id])
+  admin          User                    @relation("CampaignAdmin", fields: [admin_id], references: [user_id])
+  approved_by    User?                   @relation("CampaignApprover", fields: [approved_by_user_id], references: [user_id])
+  ledger_entries CampaignLedgerEntry[]
+  reconciliation CampaignReconciliation?
+  snapshot       CampaignSnapshot?
+  payouts        CampaignPayout[]
+  /// Anuncios comprados junto con el campaign: su cuota se paga aparte, nunca del presupuesto.
+  ad_bookings    AdBooking[]
+
+  @@unique([admin_id, idempotency_key])
+  @@index([establishment_id, status])
+  @@index([admin_id, created_at(sort: Desc)])
+  @@index([status, end_day])
+}
+
+/// Ledger del campaign. Solo se agregan filas; una corrección es otra fila `adjustment`.
+model CampaignLedgerEntry {
+  entry_id        String   @id @default(uuid()) @db.Char(36)
+  campaign_id     String   @db.Char(36)
+  /// deposit | supply | withdraw | fee | realized_yield | payout_customer | payout_merchant | adjustment
+  kind            String   @db.VarChar(20)
+  /// Con signo: entra +, sale -.
+  amount          Decimal  @db.Decimal(20, 7)
+  asset_code      String   @db.VarChar(12)
+  asset_issuer    String?  @db.VarChar(56)
+  network         String   @db.VarChar(10)
+  tx_hash         String?  @db.VarChar(64)
+  /// pending | confirmed
+  status          String   @default("pending") @db.VarChar(20)
+  /// Un reintento con la misma llave no duplica el movimiento.
+  idempotency_key String   @unique @db.VarChar(80)
+  note            String?  @db.VarChar(255)
+  created_at      DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaign_id], references: [campaign_id])
+
+  @@index([campaign_id, kind, status])
+  @@index([tx_hash])
+}
+
+/// Conciliación del campaign al cierre. Faltante o retiro pendiente = blocked (no se aprueba ni se paga).
+model CampaignReconciliation {
+  reconciliation_id    String   @id @default(uuid()) @db.Char(36)
+  campaign_id          String   @unique @db.Char(36)
+  principal            Decimal  @db.Decimal(20, 7)
+  fees                 Decimal  @db.Decimal(20, 7)
+  realized_yield       Decimal  @db.Decimal(20, 7)
+  expected_amount      Decimal  @db.Decimal(20, 7)
+  actual_amount        Decimal  @db.Decimal(20, 7)
+  shortfall            Decimal  @db.Decimal(20, 7)
+  net_yield            Decimal  @db.Decimal(20, 7)
+  has_pending_withdraw Boolean  @default(false)
+  /// ok | blocked
+  status               String   @db.VarChar(20)
+  reason               String?  @db.VarChar(255)
+  computed_at          DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaign_id], references: [campaign_id])
+}
+
+/// Elegibles y montos congelados al cierre. No se crea antes de end_day. Lo aprueba el comercio en el panel admin.
+model CampaignSnapshot {
+  snapshot_id            String    @id @default(uuid()) @db.Char(36)
+  campaign_id            String    @unique @db.Char(36)
+  /// pending_approval | approved | rejected
+  status                 String    @default("pending_approval") @db.VarChar(20)
+  frozen_at              DateTime
+  total_customers_amount Decimal   @db.Decimal(20, 7)
+  merchant_amount        Decimal   @db.Decimal(20, 7)
+  /// sha256 de las filas: si alguna cambia, ya no cuadra.
+  entries_hash           String    @db.Char(64)
+  approved_by_user_id    String?   @db.Char(36)
+  approved_at            DateTime?
+  rejected_reason        String?   @db.VarChar(255)
+  created_at             DateTime  @default(now())
+
+  campaign    Campaign                @relation(fields: [campaign_id], references: [campaign_id])
+  approved_by User?                   @relation("SnapshotApprover", fields: [approved_by_user_id], references: [user_id])
+  entries     CampaignSnapshotEntry[]
+}
+
+/// Un elegible congelado. Visita calificada = Charge acreditado en ese local, uno por día local.
+model CampaignSnapshotEntry {
+  entry_id         String  @id @default(uuid()) @db.Char(36)
+  snapshot_id      String  @db.Char(36)
+  user_id          String  @db.Char(36)
+  wallet_address   String  @db.VarChar(56)
+  qualified_visits Int
+  tonkis           Int
+  /// Pesos gastados en el local durante el campaign.
+  spent            Decimal @db.Decimal(12, 2)
+  score            Decimal @db.Decimal(20, 7)
+  rank             Int
+  amount           Decimal @db.Decimal(20, 7)
+
+  snapshot CampaignSnapshot @relation(fields: [snapshot_id], references: [snapshot_id])
+  user     User             @relation(fields: [user_id], references: [user_id])
+  payout   CampaignPayout?
+
+  @@unique([snapshot_id, user_id])
+  @@index([user_id])
+}
+
+/// Pago a un cliente o al comercio. Solo se crea desde un snapshot approved. Idempotente.
+model CampaignPayout {
+  payout_id         String   @id @default(uuid()) @db.Char(36)
+  campaign_id       String   @db.Char(36)
+  /// Nulo en el pago al comercio.
+  snapshot_entry_id String?  @unique @db.Char(36)
+  /// customer | merchant
+  recipient_type    String   @db.VarChar(20)
+  user_id           String?  @db.Char(36)
+  wallet_address    String   @db.VarChar(56)
+  amount            Decimal  @db.Decimal(20, 7)
+  asset_code        String   @db.VarChar(12)
+  asset_issuer      String?  @db.VarChar(56)
+  /// pending | sent | confirmed | failed
+  status            String   @default("pending") @db.VarChar(20)
+  idempotency_key   String   @unique @db.VarChar(80)
+  tx_hash           String?  @unique @db.VarChar(64)
+  attempts          Int      @default(0)
+  last_error        String?  @db.VarChar(500)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  campaign       Campaign               @relation(fields: [campaign_id], references: [campaign_id])
+  snapshot_entry CampaignSnapshotEntry? @relation(fields: [snapshot_entry_id], references: [entry_id])
+  user           User?                  @relation(fields: [user_id], references: [user_id])
+
+  @@index([campaign_id, status])
+}
+
+/// Aceptación de promociones por local.
+model PromoOptIn {
+  opt_in_id        String    @id @default(uuid()) @db.Char(36)
+  user_id          String    @db.Char(36)
+  establishment_id String    @db.Char(36)
+  opted_in         Boolean
+  opted_in_at      DateTime?
+  opted_out_at     DateTime?
+  updated_at       DateTime  @updatedAt
+
+  user          User          @relation(fields: [user_id], references: [user_id])
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+
+  @@unique([user_id, establishment_id])
+  @@index([establishment_id, opted_in])
+}
+
+/// 15 días completos sin visita en un local. Único por última visita: un episodio = un cupón;
+/// una visita nueva cambia last_visit_day y abre otro episodio.
+model InactivityEpisode {
+  episode_id       String   @id @default(uuid()) @db.Char(36)
+  user_id          String   @db.Char(36)
+  establishment_id String   @db.Char(36)
+  last_visit_day   String   @db.Char(10)
+  detected_day     String   @db.Char(10)
+  created_at       DateTime @default(now())
+
+  user          User          @relation(fields: [user_id], references: [user_id])
+  establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
+  coupon        Coupon?
+
+  @@unique([user_id, establishment_id, last_visit_day])
+  @@index([establishment_id, detected_day])
+}
+
+/// Cupón de un solo uso: el canje pasa issued → redeemed una sola vez (UPDATE ... WHERE status = 'issued').
+model Coupon {
+  coupon_id           String    @id @default(uuid()) @db.Char(36)
+  user_id             String    @db.Char(36)
+  establishment_id    String    @db.Char(36)
+  episode_id          String?   @unique @db.Char(36)
+  code                String    @unique @db.VarChar(12)
+  title               String    @db.VarChar(150)
+  benefit             String    @db.VarChar(255)
+  expires_at          DateTime
+  /// issued | redeemed | expired
+  status              String    @default("issued") @db.VarChar(20)
+  redeemed_at         DateTime?
+  /// Quien lo canjea en el local (negocio o mesero).
+  redeemed_by_user_id String?   @db.Char(36)
+  created_at          DateTime  @default(now())
+
+  user          User               @relation("CouponOwner", fields: [user_id], references: [user_id])
+  establishment Establishment      @relation(fields: [establishment_id], references: [establishment_id])
+  episode       InactivityEpisode? @relation(fields: [episode_id], references: [episode_id])
+  redeemed_by   User?              @relation("CouponRedeemer", fields: [redeemed_by_user_id], references: [user_id])
+  inbox_message InboxMessage?
+
+  @@index([user_id, status])
+  @@index([establishment_id, status])
+}
+
+/// Bandeja de mensajes del cliente. Hoy solo lleva cupones.
+model InboxMessage {
+  message_id String    @id @default(uuid()) @db.Char(36)
+  user_id    String    @db.Char(36)
+  /// coupon
+  kind       String    @db.VarChar(20)
+  title      String    @db.VarChar(150)
+  body       String    @db.Text
+  coupon_id  String?   @unique @db.Char(36)
+  /// Nulo = no leído.
+  read_at    DateTime?
+  created_at DateTime  @default(now())
+
+  user   User    @relation(fields: [user_id], references: [user_id])
+  coupon Coupon? @relation(fields: [coupon_id], references: [coupon_id])
+
+  @@index([user_id, created_at(sort: Desc)])
+}
+
+/// Corrida de un job programado. Único por día: el job diario no corre dos veces el mismo día.
+model JobRun {
+  run_id      String    @id @default(uuid()) @db.Char(36)
+  job_name    String    @db.VarChar(40)
+  run_day     String    @db.Char(10)
+  /// running | done | failed
+  status      String    @default("running") @db.VarChar(20)
+  stats       Json?
+  started_at  DateTime  @default(now())
+  finished_at DateTime?
+
+  @@unique([job_name, run_day])
 }
