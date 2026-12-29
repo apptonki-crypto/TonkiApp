@@ -170,11 +170,18 @@ describe("toReconciliationView", () => {
 });
 
 describe("listCampaignsToReconcile", () => {
-  it("filtra activos/cerrados con end_day anterior a hoy CDMX", async () => {
+  it("filtra activos/cerrados con end_day anterior a hoy CDMX y sin dinero pendiente en Blend", async () => {
     prismaMock.campaign.findMany.mockResolvedValue([{ campaign_id: "a" }, { campaign_id: "b" }]);
     expect(await listCampaignsToReconcile(NOW)).toEqual(["a", "b"]);
     expect(prismaMock.campaign.findMany).toHaveBeenCalledWith({
-      where: { status: { in: ["active", "closed"] }, end_day: { lt: "2026-12-15" } },
+      where: {
+        status: { in: ["active", "closed"] },
+        end_day: { lt: "2026-12-15" },
+        OR: [
+          { ledger_entries: { none: { kind: "supply", status: { in: ["pending", "confirmed"] } } } },
+          { ledger_entries: { some: { kind: "withdraw", status: "confirmed" } } },
+        ],
+      },
       orderBy: { end_day: "asc" },
       take: 200,
       select: { campaign_id: true },

@@ -18,6 +18,7 @@
     "campaigns:check": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/campaigns-check.ts",
     "coupons:check": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/coupons-check.ts",
     "campaigns:deposit-check": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/campaign-deposit-check.ts",
+    "campaigns:blend-check": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/campaign-blend-check.ts",
     "blend:check": "node --env-file-if-exists=.env ./node_modules/vite-node/vite-node.mjs --config vitest.config.ts scripts/blend-testnet-check.ts"
   },
   "prisma": {
