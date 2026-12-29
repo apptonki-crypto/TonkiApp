@@ -12,6 +12,7 @@ import {
   Address,
   Contract,
   Keypair,
+  SorobanDataBuilder,
   StrKey,
   TransactionBuilder,
   nativeToScVal,
@@ -72,6 +73,30 @@ function poolEventFrom(
   return null;
 }
 
+/** Margen sobre lo simulado: el RPC puede simular sobre un ledger anterior (p. ej. justo tras un supply). */
+export const RESOURCE_MARGIN = 1.25;
+/** Tope de instrucciones por transacción de la red. */
+const MAX_TX_INSTRUCTIONS = 100_000_000;
+
+/**
+ * Como `prepareTransaction`, pero con margen en instrucciones, bytes y comisión de recursos.
+ * Sin margen, una simulación sobre un estado un ledger atrasado puede quedarse corta y la
+ * transacción falla en la red con `ResourceLimitExceeded` (visto en testnet el 2026-12-29).
+ */
+async function withResourceMargin(server: rpc.Server, tx: ReturnType<TransactionBuilder["build"]>) {
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) throw new Error(`Simulación de Blend falló: ${sim.error}`);
+  const data = sim.transactionData.build();
+  const res = data.resources();
+  const up = (n: number) => Math.ceil(n * RESOURCE_MARGIN);
+  const margined = new SorobanDataBuilder(data)
+    .setResources(Math.min(up(res.instructions()), MAX_TX_INSTRUCTIONS), up(res.diskReadBytes()), up(res.writeBytes()))
+    .setResourceFee(BigInt(Math.ceil(Number(data.resourceFee().toBigInt()) * RESOURCE_MARGIN)))
+    .build();
+  // `build()` suma al fee la comisión de recursos del sorobanData: con el margen ya incluida.
+  return rpc.assembleTransaction(tx, sim).setSorobanData(margined).build();
+}
+
 export function createBlendPoolClient(cfg: BlendConfig, signer: Keypair): BlendPoolClient {
   const server = new rpc.Server(cfg.rpcUrl);
   const wallet = signer.publicKey();
@@ -102,7 +127,7 @@ export function createBlendPoolClient(cfg: BlendConfig, signer: Keypair): BlendP
         .addOperation(new Contract(cfg.poolId).call("submit", me, me, me, xdr.ScVal.scvVec([request])))
         .setTimeout(SUBMIT_TIMEOUT_SECONDS)
         .build();
-      tx = await server.prepareTransaction(tx);
+      tx = await withResourceMargin(server, tx);
       tx.sign(signer);
       return { hash: tx.hash().toString("hex"), envelope: tx.toXDR() };
     },

@@ -98,4 +98,5 @@ OK   Pendiente perdida → failed
 - **Fees:** el job no escribe filas `fee` (las comisiones de red se pagan en XLM, no en el USDC del campaign).
 - **Rendimiento negativo:** si el pool pierde, `realized_yield` es negativo y la conciliación lo
   refleja; el reparto lo define producto (pendiente de Backend 2).
+- **Margen de recursos:** las transacciones de Blend llevan 25 % más de instrucciones, bytes y comisión de recursos que lo simulado. Sin eso, un withdraw justo tras un supply falló una vez en testnet con `ResourceLimitExceeded` (el RPC simuló sobre un ledger atrasado).
 - Mainnet: falta decidir el pool y el USDC (Circle) de producción.

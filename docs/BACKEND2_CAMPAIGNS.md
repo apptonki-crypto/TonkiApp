@@ -189,7 +189,7 @@ OK   Alteración detectada: 409 Distribución no autorizada: los elegibles no co
 ### Pendiente
 
 - Confirmar con producto el reparto del rendimiento (negativo a clientes, positivo al comercio).
-- El envío de payouts no existe todavía; cuando se haga debe llamar `assertDistributionAuthorized`.
+- El envío de payouts está hecho (tarjeta #6) y llama `assertDistributionAuthorized` antes de preparar y antes de cada envío: ver [`CAMPAIGN_PAGOS.md`](./CAMPAIGN_PAGOS.md).
 
 ## Pendiente (tarea 4)
 
