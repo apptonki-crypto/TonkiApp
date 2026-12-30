@@ -24,6 +24,7 @@ Lógica en `src/lib/coupons/`.
 - **Sin duplicados al reintentar**: `JobRun (job_name, run_day)` evita repetir un día ya terminado; si una corrida quedó `failed` o `running`, se reintenta y las llaves únicas impiden duplicar episodios, cupones o mensajes.
 - **Un solo uso**: el canje es `UPDATE ... WHERE status = 'issued' AND expires_at > now`; 20 canjes a la vez dan 1 éxito. El negocio solo canjea cupones de sus locales y un mesero solo de su local.
 - El job también marca `expired` los cupones vencidos.
+- Las últimas visitas se leen tienda por tienda y en bloques de 1 000 clientes: ninguna consulta cruza todos los clientes con todas las tiendas ni rebasa el límite de parámetros de MySQL.
 
 ## Configuración (pendiente de confirmar con el PM)
 

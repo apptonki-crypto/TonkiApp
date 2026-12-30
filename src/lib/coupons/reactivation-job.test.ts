@@ -104,19 +104,24 @@ describe("runReactivationJob", () => {
     expect(prismaMock.jobRun.update.mock.calls[0][0].data.status).toBe("done");
   });
 
-  it("filtra combinaciones cruzadas sin opt-in", async () => {
+  it("consulta visitas tienda por tienda, solo con los clientes con opt-in de esa tienda", async () => {
     prismaMock.promoOptIn.findMany.mockResolvedValue([
       { user_id: "u-1", establishment_id: "e-1" },
       { user_id: "u-2", establishment_id: "e-2" },
+      { user_id: "u-3", establishment_id: "e-1" },
     ]);
-    prismaMock.establishmentCheckIn.groupBy.mockResolvedValue([
-      { user_id: "u-1", establishment_id: "e-1", _max: { day: LAST_OK } },
-      { user_id: "u-1", establishment_id: "e-2", _max: { day: LAST_OK } }, // sin opt-in
-    ]);
+    prismaMock.establishmentCheckIn.groupBy.mockImplementation(async ({ where }: { where: { establishment_id: string } }) =>
+      where.establishment_id === "e-1" ? [{ user_id: "u-1", establishment_id: "e-1", _max: { day: LAST_OK } }] : []
+    );
     const r = await run();
+    const wheres = prismaMock.establishmentCheckIn.groupBy.mock.calls.map((c) => (c[0] as { where: unknown }).where);
+    expect(wheres).toEqual([
+      { establishment_id: "e-1", user_id: { in: ["u-1", "u-3"] } },
+      { establishment_id: "e-2", user_id: { in: ["u-2"] } },
+    ]);
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2);
     expect(r.stats.checked).toBe(1);
     expect(r.stats.issued).toBe(1);
-    expect(tx.inactivityEpisode.create).toHaveBeenCalledTimes(1);
   });
 
   it("14 días completos no emite", async () => {

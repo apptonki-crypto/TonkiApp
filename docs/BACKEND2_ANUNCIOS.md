@@ -77,6 +77,10 @@ Cada anuncio recibe un puntaje sha256(usuario | día | reserva) y la tira se ord
 - **Estable:** el mismo usuario ve el mismo orden todo el día.
 - **Sin estado:** no guarda contadores ni escribe en la base.
 
+### Caché de la tira
+
+La lista de anuncios vivos de un placement es la misma para todos los usuarios, así que `loadStrip` la guarda 30 s por proceso (`LIVE_ADS_CACHE_MS`): muchas cargas del feed hacen una consulta en vez de una por usuario. Un anuncio recién confirmado o cancelado tarda hasta 30 s en aparecer o salir. El día va en la llave, así que a medianoche se vuelve a leer. Los eventos se validan siempre contra la base.
+
 ### Qué cuenta como evento
 
 - **Elegible:** el anuncio está confirmado, vigente hoy (CDMX), en un placement activo y dentro de los primeros 20 de la tira rotada de ese usuario. Mandar ids de otros anuncios no infla nada.
