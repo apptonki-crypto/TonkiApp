@@ -13,6 +13,7 @@ import {
   type AirdropEligibleInput,
 } from "src/lib/airdrop/eligibleUsers";
 import type { AirdropUserRow } from "src/lib/airdrop/types";
+import { rankLoyalty } from "src/lib/loyalty/ranking";
 import { CHARGE_STATUS_CREDITED } from "src/lib/charges/constants";
 import { visitDayKey } from "src/lib/establishment/presentation";
 
@@ -135,27 +136,21 @@ export async function loadAirdropEligibleUsers(
           select: { user_id: true, name: true, wallet_address: true },
         });
 
-  const ranked: AirdropEligibleInput[] = customers
+  const stats = customers
+    .filter((user) => Boolean(user.wallet_address?.trim()))
     .map((user) => {
       const b = business.get(user.user_id);
-      const tonkis = b?.tonkis ?? 0;
-      const visits = b?.days.size ?? 0;
-      const spent = Math.round((b?.spent ?? 0) * 100) / 100;
-      const score =
-        criteria === "visits" ? visits : criteria === "spent" ? spent : tonkis;
       return {
         user_id: user.user_id,
         name: user.name,
         wallet_address: user.wallet_address,
-        tonkis,
-        visits,
-        spent,
-        score,
+        tonkis: b?.tonkis ?? 0,
+        visits: b?.days.size ?? 0,
+        spent: Math.round((b?.spent ?? 0) * 100) / 100,
       };
-    })
-    .filter((row) => row.score > 0 && Boolean(row.wallet_address?.trim()))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+    });
+  // Mismo ranking de loyalty que los campaigns (src/lib/loyalty/ranking.ts).
+  const ranked: AirdropEligibleInput[] = rankLoyalty(stats, criteria, limit);
 
   return {
     config: config
