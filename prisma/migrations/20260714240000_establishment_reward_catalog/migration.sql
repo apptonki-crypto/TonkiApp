@@ -19,10 +19,11 @@ CREATE TABLE `Establishment_Reward` (
   CONSTRAINT `Establishment_Reward_admin_id_fkey`
     FOREIGN KEY (`admin_id`) REFERENCES `User`(`user_id`)
     ON DELETE RESTRICT ON UPDATE CASCADE
-);
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- Seed 10 catalog rewards for El Campestre.
-INSERT INTO `Establishment_Reward` (
+-- IGNORE: ese negocio solo existe en producción; en una base vacía las filas se omiten.
+INSERT IGNORE INTO `Establishment_Reward` (
   `establishment_reward_id`,
   `establishment_id`,
   `admin_id`,

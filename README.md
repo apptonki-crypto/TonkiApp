@@ -39,7 +39,9 @@ Next.js 16 · React 19 · TypeScript strict · Tailwind v4 · Prisma 6 / MySQL �
 ```bash
 npm install              # también corre prisma generate
 docker compose up -d db  # MySQL 8 en :3306
-npx prisma migrate dev
+# En .env (Prisma no lee .env.local), apuntar a la base local antes de migrar:
+#   DATABASE_URL="mysql://root:root_password@127.0.0.1:3306/my_next_db"
+npx prisma migrate deploy  # crea todas las tablas; `migrate dev` solo para crear migraciones nuevas
 npm run db:seed          # usuario de prueba y posts de ejemplo
 npm run dev              # http://localhost:3000
 ```

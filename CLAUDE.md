@@ -113,7 +113,7 @@ Chain config reads env via functions taking an `env` argument (`readChainMode(en
 
 ## Gotchas
 
-- Production DB is on Hostinger. It has 4 migrations that aren't in this repo (see the end of `docs/COBROS_POLLAR_TECNICO.md`), so `prisma migrate dev` against it can conflict. Use `migrate deploy` there, and check which DB `DATABASE_URL` points at before running migrations or `chain:migrate --apply`.
+- Production DB is on Hostinger. Never run `prisma migrate dev` against it; use `migrate deploy`, and check which DB `DATABASE_URL` points at before running migrations or `chain:migrate --apply`. The full history applies on an empty DB. Two old migrations (`20260714240000`, `20261011141000`) were edited for that, so `migrate deploy` may warn that they were modified: do not reset. `WaiterBillQr` is an unused legacy table kept in the schema with `@@ignore` so `migrate dev` does not drop it.
 - Uploads are written to `public/uploads/` on local disk (gitignored). Paths are resolved through `resolveSafePostAttachmentPath`.
 - `next.config.ts` hardcodes `allowedDevOrigins: ["192.168.100.48"]` for LAN dev testing and sets security headers.
 - A business admin needs a valid Stellar `wallet_address` (`^G[A-Z2-7]{55}$`) to receive payments. Otherwise its charges can't be paid.
