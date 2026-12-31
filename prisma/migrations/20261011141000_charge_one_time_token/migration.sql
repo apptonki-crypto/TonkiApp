@@ -32,4 +32,4 @@ CREATE TABLE `Charge` (
   CONSTRAINT `Charge_reward_id_fkey`
     FOREIGN KEY (`reward_id`) REFERENCES `Reward`(`reward_id`)
     ON DELETE RESTRICT ON UPDATE CASCADE
-);
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

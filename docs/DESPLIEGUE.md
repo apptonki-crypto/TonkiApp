@@ -24,6 +24,9 @@ Hay tres migraciones nuevas: `20261206130000_post_view`, `20261206140000_members
    MySQL compara sin distinguir mayúsculas, así que `Ana@x.com` y `ana@x.com` también chocan (el script ya los agrupa así).
 3. Aplicar con `npx prisma migrate deploy` (nunca `migrate dev` contra Hostinger; ver el final de `COBROS_POLLAR_TECNICO.md`).
 
+   Además de las tres de arriba, aplica las que falten de Backend 2, Blend y `20261231120000_align_schema` (permite `NULL` en teléfono y horario, y guarda el horario como texto; no borra datos). Revisar antes con `npx prisma migrate status`: las cuatro de agosto (`20260804140000` a `20260811210000`) deben salir como ya aplicadas. Si alguna sale pendiente, detenerse y revisar.
+   Prisma puede avisar que `20260714240000` y `20261011141000` cambiaron después de aplicarse. Es esperado: se editaron para que corran en una base vacía. No hacer `migrate reset`.
+
 Confirmar a qué base apunta `DATABASE_URL` antes de cada comando: el `.env` local apunta hoy a Hostinger.
 
 ## 3. Variables de entorno del servidor

@@ -48,6 +48,8 @@ model User {
   posts               Post[]
   charges_created     Charge[] @relation("ChargeAdmin")
   charges_claimed     Charge[] @relation("ChargeClaimant")
+  waiter_bills_created WaiterBillQr[] @relation("WaiterBillCreator") @ignore
+  waiter_bills_scanned WaiterBillQr[] @relation("WaiterBillScanner") @ignore
   charges_by_staff    Charge[] @relation("ChargeStaff")
   staff_membership    StaffMember? @relation("StaffUser")
   staff_members       StaffMember[] @relation("StaffAdmin")
@@ -306,9 +308,9 @@ model Charge {
 
   establishment Establishment @relation(fields: [establishment_id], references: [establishment_id])
   admin         User          @relation("ChargeAdmin", fields: [admin_id], references: [user_id])
-  claimed_by    User?         @relation("ChargeClaimant", fields: [claimed_by_user_id], references: [user_id])
+  claimed_by    User?         @relation("ChargeClaimant", fields: [claimed_by_user_id], references: [user_id], onDelete: Restrict)
   created_by_staff User?      @relation("ChargeStaff", fields: [created_by_staff_id], references: [user_id])
-  reward                 Reward?                    @relation(fields: [reward_id], references: [reward_id])
+  reward                 Reward?                    @relation(fields: [reward_id], references: [reward_id], onDelete: Restrict)
   line_items             ChargeLineItem[]
   dynamic_participations PostDynamicParticipation[]
 
@@ -446,7 +448,7 @@ model AirdropConfig {
   config_id           String    @id @default(uuid()) @db.Char(36)
   user_id             String    @db.Char(36)
   amount              Float
-  asset               String    @default("TONKI") @db.VarChar(10)
+  asset               String    @default("USDC") @db.VarChar(10)
   scheduled_date      DateTime
   scheduled_end_date  DateTime?
   periodicity_months  Int
@@ -495,6 +497,26 @@ model AirdropLog {
   response_json    String?  @db.Text
 
   config AirdropConfig @relation(fields: [config_id], references: [config_id])
+}
+
+/// Tabla del flujo viejo de meseros (rama Sprint2026-07). La app ya no la usa: se declara para que
+/// `migrate dev` no genere un DROP y se pierdan los registros de producción.
+model WaiterBillQr {
+  bill_qr_id         String    @id @default(uuid()) @db.Char(36)
+  total_amount       Float
+  created_by_user_id String    @db.Char(36)
+  scanned_by_user_id String?   @db.Char(36)
+  scanned_at         DateTime?
+  tonkis_awarded     Int       @default(0)
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  created_by User  @relation("WaiterBillCreator", fields: [created_by_user_id], references: [user_id])
+  scanned_by User? @relation("WaiterBillScanner", fields: [scanned_by_user_id], references: [user_id])
+
+  @@index([created_by_user_id])
+  @@index([scanned_by_user_id])
+  @@ignore
 }
 
 /// Mesero vinculado a un negocio. Un usuario solo puede ser mesero de un negocio.
