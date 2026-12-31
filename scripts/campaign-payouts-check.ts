@@ -222,7 +222,10 @@ async function main() {
     );
     // Pasado el vencimiento ya no puede entrar a la red: se reintenta con otra transacción.
     await sleep(65_000);
-    const j6 = await runCampaignPayoutJob({ sender: realSender, now: () => new Date(Date.now() + 3 * 60_000) });
+    // Ya venció de verdad (60 s); se adelantan los dos relojes para no esperar también el margen.
+    const ahead = (d: Date) => new Date(d.getTime() + 3 * 60_000);
+    const later: PayoutSender = { ...realSender, latestLedgerClosedAt: async () => ahead(await realSender.latestLedgerClosedAt()) };
+    const j6 = await runCampaignPayoutJob({ sender: later, now: () => ahead(new Date()) });
     check("Vencido → se reintenta y se paga", j6.released >= 1 && j6.confirmed === j6.released, JSON.stringify(j6));
 
     // 4. Cada quien recibió exactamente lo suyo, una vez.

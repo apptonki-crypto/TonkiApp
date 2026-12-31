@@ -34,15 +34,17 @@ withdraw + conciliación (#5) → snapshot (tarea 6) → aprobación del comerci
 | Se repite la preparación | Llave única por destinatario (`payout:customer:<entry>`, `payout:merchant:<campaign>`) y revisión bajo `FOR UPDATE`. |
 | Se pierde la respuesta de la red | La fila queda `sent`; la siguiente corrida busca el hash en Horizon y la confirma sin reenviar. |
 | La transacción falló en un ledger | Horizon lo dice: la fila vuelve a `pending` y se paga con otra transacción. |
-| Firmada pero nunca llegó | Se espera a que venza (60 s + margen, 3 min en total). Ya vencida, la red no puede aceptarla: se reintenta. |
-| Wallet sin línea de confianza o inexistente | No se firma nada; queda `pending` con el motivo en `last_error` y se reintenta en cada corrida. |
+| Firmada pero nunca llegó | Se espera a que venza (60 s + margen, 3 min en total) y a que el último ledger ingerido por Horizon también haya pasado ese momento. Se busca el hash otra vez y, si sigue sin aparecer, se reintenta. |
+| Horizon atrasado o sin responder | La fila sigue `sent`: la transacción pudo entrar y todavía no verse. No se libera hasta que Horizon se ponga al día. |
+| Wallet sin línea de confianza o inexistente | No se firma nada; queda `pending` con el motivo en `last_error`, sube `attempts` y pasa atrás en la fila: se reintenta sin frenar a los demás. |
 
 ## Configuración
 
 - Firma la misma wallet que el fondeo y Blend: `CAMPAIGN_WALLET_ADDRESS` + `CAMPAIGN_WALLET_SECRET`
   (solo en el env del servidor). Sin ella el job responde 503.
 - Job: `GET|POST /api/internal/campaigns/payouts` con `Authorization: Bearer $CRON_SECRET`, cada
-  5 minutos. Hasta 25 pagos por corrida. Responde
+  5 minutos. Hasta 25 pagos por corrida, primero los de menos `attempts`; todo pago que no sale
+  (destino, autorización, snapshot o error) sube `attempts` para no ocupar siempre el lote. Responde
   `{ prepared, confirmed, sent, released, waiting, blocked, errors }`.
 - Recibos para el comercio: `GET /api/admin/campaigns/[campaignId]/payouts` (solo el dueño), con
   estado, hash y enlace a stellar.expert de cada pago confirmado.

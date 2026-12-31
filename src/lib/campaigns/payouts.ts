@@ -9,9 +9,9 @@
  *      `status = sent` en un UPDATE condicional (`pending` y sin hash): si dos corridas compiten,
  *      solo una lo toma, y solo esa lo envía.
  *   3. Si el resultado no se sabe (timeout, error de red, rechazo), la fila sigue `sent`. Solo se
- *      vuelve a `pending` cuando Horizon dice que esa transacción falló en un ledger, o cuando ya
- *      venció sin aparecer: a partir de ahí la red ya no puede aceptarla, así que reintentar con
- *      otra transacción no paga doble.
+ *      vuelve a `pending` cuando Horizon dice que esa transacción falló en un ledger, o cuando
+ *      Horizon ya ingirió ledgers posteriores a su vencimiento y sigue sin aparecer. El reloj local
+ *      no basta: con Horizon atrasado, la transacción pudo entrar y todavía no verse.
  *   4. Al confirmarse, la fila pasa a `confirmed`, se escribe `payout_customer`/`payout_merchant`
  *      (−monto) en el ledger y, cuando ya no queda ninguno, el campaign pasa a `paid`.
  *
@@ -33,7 +33,7 @@ export const CAMPAIGN_APPROVED = "approved";
 export const CAMPAIGN_PAID = "paid";
 /** Vencimiento de cada transacción de pago. */
 export const PAYOUT_TX_TIMEOUT_SECONDS = 60;
-/** Tras esto sin aparecer en Horizon, la transacción ya venció: se puede reintentar sin riesgo. */
+/** Margen desde el envío para darla por vencida. Se mide también contra el último ledger de Horizon. */
 export const PAYOUT_EXPIRED_AFTER_MS = (PAYOUT_TX_TIMEOUT_SECONDS + 120) * 1000;
 /** Pagos enviados por corrida del job (cada uno espera su ledger, ~5 s). */
 export const PAYOUTS_PER_RUN = 25;
@@ -50,6 +50,8 @@ export interface PayoutSender {
   build(p: { destination: string; amount: string; asset: PayoutAsset; memo: string }): Promise<{ hash: string; envelope: string }>;
   submit(envelope: string): Promise<{ result: SubmitResult; error?: string }>;
   lookup(hash: string): Promise<LookupResult>;
+  /** Cierre del último ledger que Horizon ya ingirió: hasta ahí llega lo que `lookup` puede ver. */
+  latestLedgerClosedAt(): Promise<Date>;
 }
 
 export type PayoutDeps = { sender: PayoutSender; now?: () => Date };
@@ -97,6 +99,12 @@ export function createHorizonPayoutSender(network: string, signer: Keypair, hori
         if ((error as { response?: { status?: number } }).response?.status === 404) return "not_found";
         throw error;
       }
+    },
+    async latestLedgerClosedAt() {
+      const { records } = await server.ledgers().order("desc").limit(1).call();
+      const closedAt = new Date(records[0]?.closed_at ?? NaN);
+      if (Number.isNaN(closedAt.getTime())) throw new Error("Horizon no devolvió su último ledger");
+      return closedAt;
     },
   };
 }
@@ -251,14 +259,24 @@ async function releasePayout(row: PayoutRow, why: string) {
 
 /**
  * Resuelve un pago `sent` según Horizon. Nunca reenvía.
- * éxito → confirmed; falló en un ledger → pending; no aparece y ya venció → pending; si no, espera.
+ * éxito → confirmed; falló en un ledger → pending; no aparece y Horizon ya pasó su vencimiento →
+ * pending; si no, espera.
  */
 export async function settleSentPayout(row: PayoutRow, deps: PayoutDeps): Promise<"confirmed" | "released" | "waiting"> {
   if (!row.tx_hash) {
     await prisma.campaignPayout.updateMany({ where: { payout_id: row.payout_id, status: PAYOUT_SENT, tx_hash: null }, data: { status: PAYOUT_PENDING } });
     return "released";
   }
-  const seen = await deps.sender.lookup(row.tx_hash);
+  let seen = await deps.sender.lookup(row.tx_hash);
+  if (seen === "not_found") {
+    const expiredAt = row.updated_at.getTime() + PAYOUT_EXPIRED_AFTER_MS;
+    const now = (deps.now ?? (() => new Date()))();
+    if (now.getTime() < expiredAt) return "waiting";
+    // Horizon atrasado: la transacción pudo entrar y todavía no verse. Liberarla pagaría doble.
+    if ((await deps.sender.latestLedgerClosedAt()).getTime() < expiredAt) return "waiting";
+    // Pudo ingerirse entre la primera búsqueda y la lectura del ledger.
+    seen = await deps.sender.lookup(row.tx_hash);
+  }
   if (seen === "success") {
     await confirmPayout({ ...row, tx_hash: row.tx_hash });
     return "confirmed";
@@ -267,24 +285,39 @@ export async function settleSentPayout(row: PayoutRow, deps: PayoutDeps): Promis
     await releasePayout(row, "La transacción falló en la red");
     return "released";
   }
-  const now = (deps.now ?? (() => new Date()))();
-  if (now.getTime() - row.updated_at.getTime() < PAYOUT_EXPIRED_AFTER_MS) return "waiting";
   await releasePayout(row, "La transacción venció sin entrar a la red");
   return "released";
+}
+
+/**
+ * Anota por qué un pago `pending` no salió y lo manda atrás en la fila (el job ordena por
+ * `attempts`). Sin esto, los que no se pueden pagar ocuparían siempre el lote y nadie más cobraría.
+ */
+async function postponePayout(payoutId: string, why: string) {
+  await prisma.campaignPayout.updateMany({
+    where: { payout_id: payoutId, status: PAYOUT_PENDING },
+    data: { attempts: { increment: 1 }, last_error: why.slice(0, 500) },
+  });
 }
 
 export type SendResult = "confirmed" | "sent" | "taken" | "blocked" | "unavailable";
 
 /** Envía un pago `pending`: revisa destino, firma, lo marca `sent` (si nadie lo tomó) y lo envía. */
 export async function sendPayout(row: PayoutRow, deps: PayoutDeps): Promise<{ result: SendResult; detail?: string }> {
-  if (!row.asset_issuer) return { result: "blocked", detail: "Activo sin emisor" };
+  if (!row.asset_issuer) {
+    await postponePayout(row.payout_id, "Activo sin emisor");
+    return { result: "blocked", detail: "Activo sin emisor" };
+  }
   const asset = { code: row.asset_code, issuer: row.asset_issuer };
 
   const dest = await deps.sender.checkDestination(row.wallet_address, asset);
-  if (dest === "unavailable") return { result: "unavailable", detail: "Horizon no respondió" };
+  if (dest === "unavailable") {
+    await postponePayout(row.payout_id, "Horizon no respondió");
+    return { result: "unavailable", detail: "Horizon no respondió" };
+  }
   if (dest !== "ok") {
     const why = dest === "missing" ? "La wallet no existe en la red" : `La wallet no tiene línea de confianza para ${asset.code}`;
-    await prisma.campaignPayout.updateMany({ where: { payout_id: row.payout_id, status: PAYOUT_PENDING }, data: { last_error: why } });
+    await postponePayout(row.payout_id, why);
     return { result: "blocked", detail: why };
   }
 
@@ -386,15 +419,18 @@ export async function runCampaignPayoutJob(deps: PayoutDeps): Promise<PayoutJobR
     orderBy: [{ attempts: "asc" }, { created_at: "asc" }],
     take: PAYOUTS_PER_RUN,
   });
-  const authorized = new Map<string, boolean>();
+  /** Motivo por el que el campaign no puede pagar; nulo si está autorizado. */
+  const denied = new Map<string, string | null>();
   for (const row of pending) {
     try {
-      if (!authorized.has(row.campaign_id)) {
+      if (!denied.has(row.campaign_id)) {
         const auth = await assertDistributionAuthorized(row.campaign_id);
         if (!auth.ok) console.warn(`[campaigns-payouts] ${row.campaign_id}: ${auth.error}`);
-        authorized.set(row.campaign_id, auth.ok);
+        denied.set(row.campaign_id, auth.ok ? null : auth.error);
       }
-      if (!authorized.get(row.campaign_id) || !(await payoutMatchesSnapshot(row.payout_id))) {
+      const why = denied.get(row.campaign_id) ?? ((await payoutMatchesSnapshot(row.payout_id)) ? null : "El pago no coincide con el snapshot aprobado");
+      if (why) {
+        await postponePayout(row.payout_id, why);
         r.blocked += 1;
         continue;
       }
@@ -406,6 +442,10 @@ export async function runCampaignPayoutJob(deps: PayoutDeps): Promise<PayoutJobR
     } catch (error) {
       r.errors += 1;
       console.error(`[campaigns-payouts] no se pudo pagar ${row.payout_id}`, error);
+      // Si ya se había marcado `sent`, esto no la toca: la resuelve `settleSentPayout`.
+      await postponePayout(row.payout_id, String((error as Error)?.message ?? error)).catch((e: unknown) =>
+        console.error(`[campaigns-payouts] no se pudo posponer ${row.payout_id}`, e)
+      );
     }
   }
   return r;

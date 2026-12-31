@@ -14,6 +14,7 @@ const auth = vi.hoisted(() => ({ assertDistributionAuthorized: vi.fn() }));
 vi.mock("src/lib/campaigns/distribution", () => auth);
 
 import {
+  PAYOUTS_PER_RUN,
   PAYOUT_EXPIRED_AFTER_MS,
   listCampaignPayouts,
   prepareCampaignPayouts,
@@ -36,6 +37,7 @@ function fakeSender(over: Partial<PayoutSender> = {}): PayoutSender {
     build: vi.fn(async () => ({ hash: HASH, envelope: "XDR" })),
     submit: vi.fn(async () => ({ result: "success" as const })),
     lookup: vi.fn(async () => "success" as const),
+    latestLedgerClosedAt: vi.fn(async () => NOW),
     ...over,
   };
 }
@@ -151,7 +153,10 @@ describe("sendPayout", () => {
     const sender = fakeSender({ checkDestination: vi.fn(async () => "no_trustline" as const) });
     expect(await sendPayout(ROW, deps(sender))).toMatchObject({ result: "blocked" });
     expect(sender.build).not.toHaveBeenCalled();
-    expect(prismaMock.campaignPayout.updateMany.mock.calls[0][0].data.last_error).toMatch(/línea de confianza/);
+    const { where, data } = prismaMock.campaignPayout.updateMany.mock.calls[0][0];
+    expect(where).toEqual({ payout_id: "p-1", status: "pending" });
+    expect(data.last_error).toMatch(/línea de confianza/);
+    expect(data.attempts).toEqual({ increment: 1 });
   });
 
   it("resultado desconocido: queda sent (no se reintenta a ciegas)", async () => {
@@ -182,6 +187,36 @@ describe("settleSentPayout", () => {
     expect(await settleSentPayout(old, deps(notFound))).toBe("released");
   });
 
+  describe("vencida según el reloj local", () => {
+    const old = { ...sent, updated_at: new Date(NOW.getTime() - PAYOUT_EXPIRED_AFTER_MS - 60_000) };
+    const expiredAt = old.updated_at.getTime() + PAYOUT_EXPIRED_AFTER_MS;
+
+    it("con Horizon atrasado sigue sent: pudo entrar y no verse", async () => {
+      const sender = fakeSender({
+        lookup: vi.fn(async () => "not_found" as const),
+        latestLedgerClosedAt: vi.fn(async () => new Date(expiredAt - 1)),
+      });
+      expect(await settleSentPayout(old, deps(sender))).toBe("waiting");
+      expect(prismaMock.campaignPayout.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("si Horizon la ingirió entre las dos búsquedas, la confirma y no la libera", async () => {
+      const lookup = vi.fn<PayoutSender["lookup"]>().mockResolvedValueOnce("not_found").mockResolvedValueOnce("success");
+      expect(await settleSentPayout(old, deps(fakeSender({ lookup })))).toBe("confirmed");
+      expect(prismaMock.campaignPayout.updateMany).toHaveBeenCalledTimes(1);
+      expect(prismaMock.campaignPayout.updateMany.mock.calls[0][0].data.status).toBe("confirmed");
+    });
+
+    it("si no se puede leer el último ledger, no la libera", async () => {
+      const sender = fakeSender({
+        lookup: vi.fn(async () => "not_found" as const),
+        latestLedgerClosedAt: vi.fn(async () => Promise.reject(new Error("503"))),
+      });
+      await expect(settleSentPayout(old, deps(sender))).rejects.toThrow("503");
+      expect(prismaMock.campaignPayout.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
   it("nunca reenvía", async () => {
     const sender = fakeSender({ lookup: vi.fn(async () => "not_found" as const) });
     await settleSentPayout(sent, deps(sender));
@@ -205,6 +240,76 @@ describe("runCampaignPayoutJob", () => {
     const r = await runCampaignPayoutJob(deps(sender));
     expect(r.blocked).toBe(1);
     expect(sender.build).not.toHaveBeenCalled();
+  });
+
+  describe("más bloqueados que lugares en el lote", () => {
+    type Fake = typeof ROW & { status: string; attempts: number; n: number };
+    let rows: Fake[];
+
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      // Los bloqueados son más antiguos; el pagable está al final de la fila.
+      rows = Array.from({ length: PAYOUTS_PER_RUN + 2 }, (_, n) => ({
+        ...ROW, payout_id: `p-${n}`, campaign_id: "cmp-malo", wallet_address: "GMALA", status: "pending", attempts: 0, n,
+      }));
+      Object.assign(rows[rows.length - 1], { campaign_id: "cmp-bueno", wallet_address: "GBUENA" });
+
+      prismaMock.campaign.findMany.mockResolvedValue([]);
+      prismaMock.campaignPayout.findMany.mockImplementation(async ({ where, orderBy, take }) => {
+        const found = rows.filter((r) => r.status === where.status);
+        if (orderBy) {
+          expect(orderBy).toEqual([{ attempts: "asc" }, { created_at: "asc" }]);
+          found.sort((a, b) => a.attempts - b.attempts || a.n - b.n);
+        }
+        return found.slice(0, take).map((r) => ({ ...r }));
+      });
+      prismaMock.campaignPayout.updateMany.mockImplementation(async ({ where, data }) => {
+        const row = rows.find((r) => r.payout_id === where.payout_id && r.status === where.status);
+        if (!row) return { count: 0 };
+        const { attempts, ...rest } = data;
+        Object.assign(row, rest);
+        if (attempts) row.attempts += attempts.increment;
+        return { count: 1 };
+      });
+      prismaMock.campaignPayout.findUnique.mockImplementation(async ({ where }) => {
+        const row = rows.find((r) => r.payout_id === where.payout_id)!;
+        return { ...row, snapshot_entry: { wallet_address: row.wallet_address, amount: row.amount }, campaign: { merchant_wallet: "GCOMERCIO", snapshot: null } };
+      });
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      prismaMock.campaignPayout.findMany.mockReset();
+      prismaMock.campaignPayout.findUnique.mockReset();
+    });
+
+    const checkIf = (bad: () => Promise<"no_trustline" | "unavailable">) =>
+      fakeSender({ checkDestination: vi.fn(async (address: string) => (address === "GMALA" ? bad() : ("ok" as const))) });
+
+    async function expectGoodPaidOnSecondRun(sender: PayoutSender) {
+      const good = rows[rows.length - 1];
+      await runCampaignPayoutJob(deps(sender));
+      expect(good.status).toBe("pending");
+      await runCampaignPayoutJob(deps(sender));
+      expect(good.status).toBe("confirmed");
+      expect(sender.submit).toHaveBeenCalledTimes(1);
+    }
+
+    it("sin línea de confianza: el pagable sale en la siguiente corrida", () =>
+      expectGoodPaidOnSecondRun(checkIf(async () => "no_trustline")));
+
+    it("destino que Horizon nunca resuelve: tampoco atora la fila", () =>
+      expectGoodPaidOnSecondRun(checkIf(async () => "unavailable")));
+
+    it("error inesperado: tampoco atora la fila", () =>
+      expectGoodPaidOnSecondRun(checkIf(async () => Promise.reject(new Error("boom")))));
+
+    it("campaign sin autorización: no frena a los demás campaigns", async () => {
+      auth.assertDistributionAuthorized.mockImplementation(async (id: string) =>
+        id === "cmp-malo" ? { ok: false, status: 409, error: "no autorizada" } : { ok: true, snapshotId: "s-1" }
+      );
+      await expectGoodPaidOnSecondRun(fakeSender());
+    });
   });
 
   it("resuelve los sent, prepara y paga, contando cada cosa", async () => {
