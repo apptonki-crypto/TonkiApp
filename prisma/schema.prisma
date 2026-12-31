@@ -686,6 +686,8 @@ model Campaign {
   blocked_reason       String?   @db.VarChar(255)
   blend_pool_id        String?   @db.VarChar(64)
   blend_position_id    String?   @db.VarChar(64)
+  /// bTokens del campaign en la posición de Blend (la wallet es compartida). Nulo = sin supply.
+  blend_b_tokens       Decimal?  @db.Decimal(20, 7)
   closed_at            DateTime?
   approved_at          DateTime?
   approved_by_user_id  String?   @db.Char(36)
@@ -722,7 +724,7 @@ model CampaignLedgerEntry {
   asset_issuer    String?  @db.VarChar(56)
   network         String   @db.VarChar(10)
   tx_hash         String?  @db.VarChar(64)
-  /// pending | confirmed
+  /// pending | confirmed | failed (la transacción de Blend no entró a la red; no cuenta)
   status          String   @default("pending") @db.VarChar(20)
   /// Un reintento con la misma llave no duplica el movimiento.
   idempotency_key String   @unique @db.VarChar(80)

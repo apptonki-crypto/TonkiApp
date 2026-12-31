@@ -147,10 +147,21 @@ export async function reconcileCampaign(
   });
 }
 
-/** Ids de campaigns que ya pasaron su `end_day` y siguen sin conciliar (los más viejos primero). */
+/**
+ * Ids de campaigns que ya pasaron su `end_day` y siguen sin conciliar (los más viejos primero).
+ * Omite los que tienen dinero en Blend sin retirar: el job de Blend los concilia tras el withdraw
+ * (si se conciliaran antes, el dinero aún no está y quedarían `blocked` sin razón).
+ */
 export async function listCampaignsToReconcile(now: Date = new Date()): Promise<string[]> {
   const rows = await prisma.campaign.findMany({
-    where: { status: { in: [...RECONCILE_PENDING_STATUSES] }, end_day: { lt: todayKey(now) } },
+    where: {
+      status: { in: [...RECONCILE_PENDING_STATUSES] },
+      end_day: { lt: todayKey(now) },
+      OR: [
+        { ledger_entries: { none: { kind: "supply", status: { in: ["pending", "confirmed"] } } } },
+        { ledger_entries: { some: { kind: "withdraw", status: "confirmed" } } },
+      ],
+    },
     orderBy: { end_day: "asc" },
     take: LIST_LIMIT,
     select: { campaign_id: true },

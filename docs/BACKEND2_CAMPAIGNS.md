@@ -129,7 +129,7 @@ OK   Conciliar × 20: 20/20 ok, 1 fila(s) de conciliación
 ### Pendiente
 
 - Programar el job (`CRON_SECRET`) en el servidor.
-- Que Backend 1 escriba las filas `supply`, `withdraw`, `fee` y `realized_yield` con la convención de signo de arriba.
+- Que Backend 1 escriba las filas `supply`, `withdraw`, `fee` y `realized_yield` con la convención de signo de arriba. Hecho para `supply`, `withdraw` y `realized_yield` (tarjetas #4 y #5, ver [`CAMPAIGN_BLEND.md`](./CAMPAIGN_BLEND.md)); `fee` sigue pendiente.
 
 ## Tarea 6: snapshot de elegibles y aprobación del comercio
 
@@ -189,9 +189,9 @@ OK   Alteración detectada: 409 Distribución no autorizada: los elegibles no co
 ### Pendiente
 
 - Confirmar con producto el reparto del rendimiento (negativo a clientes, positivo al comercio).
-- El envío de payouts no existe todavía; cuando se haga debe llamar `assertDistributionAuthorized`.
+- El envío de payouts está hecho (tarjeta #6) y llama `assertDistributionAuthorized` antes de preparar y antes de cada envío: ver [`CAMPAIGN_PAGOS.md`](./CAMPAIGN_PAGOS.md).
 
 ## Pendiente (tarea 4)
 
-- Depositar el presupuesto (pasar a `active`) es del flujo de fondeo y Blend (Backend 1).
+- Depositar el presupuesto (pasar a `active`): hecho en la tarjeta #3, ver [`CAMPAIGN_FONDEO.md`](./CAMPAIGN_FONDEO.md). El supply y withdraw de Blend (tarjetas #4 y #5) están en [`CAMPAIGN_BLEND.md`](./CAMPAIGN_BLEND.md).
 - Confirmar si crear campaigns debe exigir membresía.
